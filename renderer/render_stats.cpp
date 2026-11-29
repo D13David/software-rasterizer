@@ -14,6 +14,8 @@ void ResetRenderStats()
     Stats.TilesCulled = 0;
     Stats.TilesFull = 0;
     Stats.TilesPartial = 0;
+    Stats.QuadsDepthRejected = 0;
+    Stats.QuadsShaded = 0;
 }
 
 void DrawRenderStats(int posX, int posY)
@@ -27,6 +29,8 @@ void DrawRenderStats(int posX, int posY)
     WriteString(Format("Tiles (Culled): %d", Stats.TilesCulled.load()), posX, offsetY), offsetY += 10;
     WriteString(Format("Tiles (Full): %d", Stats.TilesFull.load()), posX, offsetY), offsetY += 10;
     WriteString(Format("Tiles (Partial): %d", Stats.TilesPartial.load()), posX, offsetY), offsetY += 10;
+    WriteString(Format("Quads (Depth Rejected): %d", Stats.QuadsDepthRejected.load()), posX, offsetY), offsetY += 10;
+    WriteString(Format("Quads (Shaded): %d", Stats.QuadsShaded.load()), posX, offsetY), offsetY += 10;
 }
 
 #endif // PJD_USE_RENDER_STATS

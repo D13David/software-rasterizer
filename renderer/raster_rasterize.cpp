@@ -166,41 +166,24 @@ static PJD_INLINE rgba8 ShadePixel(float mipLevel, const Interpolants* interp, b
     return Ctx.PixelShader(mipLevel, interp, discard);
 }
 
-template<bool EdgeTest>
-static PJD_INLINE void RasterizeQuad(int x, int y, float mipLevel, const Interpolants interpolants[4] DEBUG_VIEW_ONLY_ARG(DebugParams params), int bufferOffset = 0)
+static PJD_INLINE void ShadeQuad(int tileCoverageMask, const int writeIndex[4], float mipLevel, const Interpolants interpolants[4] DEBUG_VIEW_ONLY_ARG(DebugParams params), int bufferOffset = 0)
 {
     float* depthBuffer = (float*)Ctx.Out.DB;
 
-#if ENABLE_CHECKERBOARD_RENDERING
-    for (int hi = 0; hi < 2; ++hi)
-#else
     for (int i = 0; i < 4; ++i)
-#endif
     {
-#if ENABLE_CHECKERBOARD_RENDERING
-        int i = (hi << 1) | (hi ^ Frame);
-#endif
-        if constexpr (EdgeTest)
-        {
-            if ((I(i, cx0) | I(i, cx1) | I(i, cx2)) < 0)
-                continue;
+        if (!(tileCoverageMask & (1 << i))) {
+            continue;
         }
-#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
-        int index = bufferOffset + CoordToTileIndex[y][x] + i;
-#else
-        int index = I(i,py) * PJD_FB_WIDTH + I(i,px);
-#endif
-        if (index < PJD_FB_WIDTH*PJD_FB_HEIGHT && I(i,z) < depthBuffer[index])
+
+        bool discard = false;
+        rgba8 color = ShadePixel(mipLevel, &interpolants[i], &discard DEBUG_VIEW_ONLY_ARG(params));
+        if (!discard) 
         {
-            bool discard = false;
-            rgba8 color = ShadePixel(mipLevel, &interpolants[i], &discard DEBUG_VIEW_ONLY_ARG(params));
-            if (!discard) 
-            {
-                if (Ctx.DepthWriteEnabled) {
-                    depthBuffer[index] = I(i, z);
-                }
-                WriteFramebufferDirect(index, color);
+            if (Ctx.DepthWriteEnabled) {
+                depthBuffer[writeIndex[i]] = I(i, z);
             }
+            WriteFramebufferDirect(writeIndex[i], color);
         }
     }
 }
@@ -235,13 +218,21 @@ static void RasterizeQuadLinearEdgeIncrement(const ExportVertex* v0, const Expor
 
     float invArea = 1.0f / Edge(x0, y0, x1, y1, x2, y2);
 
+    const float* depthBuffer = (const float*)Ctx.Out.DB;
+    const int bufferSize = PJD_FB_WIDTH * PJD_FB_HEIGHT;
+
+#if PJD_USE_RENDER_STATS
+    int quadsDepthRejected = 0;
+    int quadsShaded = 0;
+#endif // PJD_USE_RENDER_STATS
+
     for (int y = bounds[1]; y < bounds[3]; y += 2)
     {
         int cx0Row = cy0;
         int cx1Row = cy1;
         int cx2Row = cy2;
 
-        for (int x = bounds[0]; x < bounds[2]; x += 2)
+        for (int x = bounds[0]; x < bounds[2]; x += 2, cx0Row += 2 * A12, cx1Row += 2 * A20, cx2Row += 2 * A01)
         {
             Interpolants interpolants[4];
 
@@ -249,17 +240,62 @@ static void RasterizeQuadLinearEdgeIncrement(const ExportVertex* v0, const Expor
             I(0, cx1) = cx1Row; I(1, cx1) = cx1Row + A20; I(2, cx1) = cx1Row + B20; I(3, cx1) = cx1Row + A20 + B20;
             I(0, cx2) = cx2Row; I(1, cx2) = cx2Row + A01; I(2, cx2) = cx2Row + B01; I(3, cx2) = cx2Row + A01 + B01;
 
-            // precompute interpolants for quad
+            int tileCoverageMask = 0xf;
+            if constexpr (!fullyCovered)
+            {
+                tileCoverageMask = 0;
+                for (int i = 0; i < 4; ++i) {
+                    tileCoverageMask |= ((I(i, cx0) | I(i, cx1) | I(i, cx2)) >= 0) << i;
+                }
+                if (tileCoverageMask == 0) {
+                    continue;
+                }
+            }
+#if ENABLE_CHECKERBOARD_RENDERING
+            tileCoverageMask &= (FrameRect & 1) ? 0b0110 : 0b1001;
+#endif // ENABLE_CHECKERBOARD_RENDERING
+
+#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
+            const int quadIndex = tileOffset + CoordToTileIndex[y - tileMinY][x - tileMinX];
+#endif // ENABLE_TILED_FRAMEBUFFER_LAYOUT
+
+            float w[4][3];
+            int index[4];
             for (int i = 0; i < 4; ++i)
             {
-                float w0 = I(i,cx0) * invArea;
-                float w1 = I(i,cx1) * invArea;
-                float w2 = I(i,cx2) * invArea;
+                w[i][0] = I(i,cx0) * invArea;
+                w[i][1] = I(i,cx1) * invArea;
+                w[i][2] = I(i,cx2) * invArea;
 
                 I(i,px) = x + (i & 1);
                 I(i,py) = y + (i >> 1);
 
-                I(i,z)      = (w0 * v0->Z + w1 * v1->Z + w2 * v2->Z);
+                I(i,z)      = (w[i][0] * v0->Z + w[i][1] * v1->Z + w[i][2] * v2->Z);
+
+#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
+                index[i] = quadIndex + i;
+#else
+                index[i] = I(i, py) * PJD_FB_WIDTH + I(i, px);
+#endif
+                const bool tileCovered = (tileCoverageMask & (1 << i));
+                if (tileCovered && !(index[i] < bufferSize && I(i, z) < depthBuffer[index[i]])) {
+                    tileCoverageMask &= ~(1 << i);
+                }
+            }
+
+            if (tileCoverageMask == 0)
+            {
+#if PJD_USE_RENDER_STATS
+                ++quadsDepthRejected;
+#endif
+                continue;
+            }
+
+            for (int i = 0; i < 4; ++i)
+            {
+                const float w0 = w[i][0];
+                const float w1 = w[i][1];
+                const float w2 = w[i][2];
 
                 float depth = 1.0f / (w0 * v0->InvW + w1 * v1->InvW + w2 * v2->InvW);
                 I(i,u)      = (w0 * v0->UOverW + w1 * v1->UOverW + w2 * v2->UOverW) * depth;
@@ -289,29 +325,24 @@ static void RasterizeQuadLinearEdgeIncrement(const ExportVertex* v0, const Expor
             float mipLevel = 0.5f * Log2Fast(rho2 * Ctx.Texture.Width * Ctx.Texture.Width);
             mipLevel = Clamp(mipLevel, 0.0f, (float)Ctx.Texture.MipLevels - 1);
 
-#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
-            int posX = x - tileMinX;
-            int posY = y - tileMinY;
-#else
-            int posX = x;
-            int posY = y;
-#endif
-
 #if PJD_DEBUG_VIEW_ENABLED
             DebugParams debugParams = { dudx, dudy, dvdx, dvdy };
 #endif
 
-            RasterizeQuad<!fullyCovered>(posX, posY, mipLevel, interpolants DEBUG_VIEW_ONLY_ARG(debugParams), tileOffset);
+#if PJD_USE_RENDER_STATS
+            ++quadsShaded;
+#endif
 
-            cx0Row += 2 * A12;
-            cx1Row += 2 * A20;
-            cx2Row += 2 * A01;
+            ShadeQuad(tileCoverageMask, index, mipLevel, interpolants DEBUG_VIEW_ONLY_ARG(debugParams), tileOffset);
         }
 
         cy0 += 2 * B12;
         cy1 += 2 * B20;
         cy2 += 2 * B01;
     }
+
+    RENDER_STATS_ADD(QuadsDepthRejected, quadDepthRejected);
+    RENDER_STATS_ADD(QuadsShaded, quadsShaded);
 }
 
 static void DrawTriangle(const ExportVertex* v0, const ExportVertex* v1, const ExportVertex* v2, int tileIndex)

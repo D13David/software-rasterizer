@@ -16,6 +16,8 @@ typedef struct RenderStats
     PJD_ALIGN(16) AtomicInt TilesCulled;
     PJD_ALIGN(16) AtomicInt TilesFull;
     PJD_ALIGN(16) AtomicInt TilesPartial;
+    PJD_ALIGN(16) AtomicInt QuadsDepthRejected;
+    PJD_ALIGN(16) AtomicInt QuadsShaded;
 } RenderStats;
 
 extern RenderStats Stats;
