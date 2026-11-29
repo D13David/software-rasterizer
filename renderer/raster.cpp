@@ -8,6 +8,8 @@
 
 #define EXPORT_BUFFER_SIZE (128 * 1024 * 1024)
 
+extern bool ShowPerformanceMetrics;
+
 RasterContext       Ctx;
 ThreadPoolHandle    ThreadPool;
 vec2i               TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];

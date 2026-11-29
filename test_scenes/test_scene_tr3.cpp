@@ -476,7 +476,7 @@ static bool LoadTombRaider3Level(const char* path)
 
 bool SceneInitialize()
 {
-    if (!LoadTombRaider3Level("C:\\Program Files (x86)\\Steam\\steamapps\\common\\TombRaider (III)\\data\\TEMPLE.TR2")) {
+    if (!LoadTombRaider3Level("C:\\Program Files (x86)\\Steam\\steamapps\\common\\TombRaider (III)\\data\\JUNGLE.TR2")) {
         return false;
     }
 

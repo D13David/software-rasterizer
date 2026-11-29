@@ -16,8 +16,8 @@ extern "C" {
 extern bool WireFrameOverlay;
 extern float DeltaTime;
 
-#define PJD_FB_WIDTH 800
-#define PJD_FB_HEIGHT 600
+#define PJD_FB_WIDTH 1024
+#define PJD_FB_HEIGHT 768
 #define PJD_FULL_SCREEN TRUE
 
 #if __cplusplus
