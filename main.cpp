@@ -137,7 +137,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
             FPSMeterUpdate();
             FPSMeterDraw(0, PJD_FB_HEIGHT - 100 - FPS_METER_HEIGHT, FPS_METER_WIDTH, FPS_METER_HEIGHT);
 #if PJD_USE_RENDER_STATS
-            DrawRenderStats(PJD_FB_WIDTH - 200, 10);
+            DrawRenderStats(PJD_FB_WIDTH - 300, 10);
 #endif // PJD_USE_RENDER_STATS
         }
 

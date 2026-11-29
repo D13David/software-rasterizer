@@ -341,7 +341,7 @@ static void RasterizeQuadLinearEdgeIncrement(const ExportVertex* v0, const Expor
         cy2 += 2 * B01;
     }
 
-    RENDER_STATS_ADD(QuadsDepthRejected, quadDepthRejected);
+    RENDER_STATS_ADD(QuadsDepthRejected, quadsDepthRejected);
     RENDER_STATS_ADD(QuadsShaded, quadsShaded);
 }
 
