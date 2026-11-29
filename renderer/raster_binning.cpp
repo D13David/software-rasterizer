@@ -8,60 +8,19 @@
 ScreenTile            TileBins[MAX_TILES];
 ScreenTile            MacroTileBins[MAX_MACRO_TILES];
 
-inline static bool IsTileOutsideTriangle(int tx0, int ty0, int tx1, int ty1, int tx2, int ty2,
-    int tileMinX, int tileMinY, int tileMaxX, int tileMaxY)
-{
-    /*int e0_0 = Edge(tx0, ty0, tx1, ty1, tileMinX, tileMinY);
-    int e0_1 = Edge(tx0, ty0, tx1, ty1, tileMaxX, tileMinY);
-    int e0_2 = Edge(tx0, ty0, tx1, ty1, tileMinX, tileMaxY);
-    int e0_3 = Edge(tx0, ty0, tx1, ty1, tileMaxX, tileMaxY);
-    if (e0_0 < 0 && e0_1 < 0 && e0_2 < 0 && e0_3 < 0) return true;
-
-    int e1_0 = Edge(tx1, ty1, tx2, ty2, tileMinX, tileMinY);
-    int e1_1 = Edge(tx1, ty1, tx2, ty2, tileMaxX, tileMinY);
-    int e1_2 = Edge(tx1, ty1, tx2, ty2, tileMinX, tileMaxY);
-    int e1_3 = Edge(tx1, ty1, tx2, ty2, tileMaxX, tileMaxY);
-    if (e1_0 < 0 && e1_1 < 0 && e1_2 < 0 && e1_3 < 0) return true;
-
-    int e2_0 = Edge(tx2, ty2, tx0, ty0, tileMinX, tileMinY);
-    int e2_1 = Edge(tx2, ty2, tx0, ty0, tileMaxX, tileMinY);
-    int e2_2 = Edge(tx2, ty2, tx0, ty0, tileMinX, tileMaxY);
-    int e2_3 = Edge(tx2, ty2, tx0, ty0, tileMaxX, tileMaxY);
-    if (e2_0 < 0 && e2_1 < 0 && e2_2 < 0 && e2_3 < 0) return true;*/
-
-    return false;
-}
-
 template<int TileWidth, int TileHeight>
 static void BinTriangle(
-    const ExportVertex& v0,
-    const ExportVertex& v1,
-    const ExportVertex& v2,
+    const TriSetup& setup,
     int triangleIndex,
     ScreenTile* tileBins,
     int tileGridWidth,
     int clipMinX, int clipMinY,
     int clipMaxX, int clipMaxY)
 {
-    int x0 = TO_FP28_4(v0.ScreenX);
-    int y0 = TO_FP28_4(v0.ScreenY);
-    int x1 = TO_FP28_4(v1.ScreenX);
-    int y1 = TO_FP28_4(v1.ScreenY);
-    int x2 = TO_FP28_4(v2.ScreenX);
-    int y2 = TO_FP28_4(v2.ScreenY);
-
-    int area = Edge(x0, y0, x1, y1, x2, y2);
-    if (area <= 0) {
-        return;
-    }
-
-    vec4i bounds;
-    ComputeAABB(x0, y0, x1, y1, x2, y2, bounds);
-
-    int minX = max(bounds[0], clipMinX);
-    int minY = max(bounds[1], clipMinY);
-    int maxX = min(bounds[2], clipMaxX);
-    int maxY = min(bounds[3], clipMaxY);
+    int minX = max((int)setup.MinX, clipMinX);
+    int minY = max((int)setup.MinY, clipMinY);
+    int maxX = min((int)setup.MaxX, clipMaxX);
+    int maxY = min((int)setup.MaxY, clipMaxY);
 
     if (minX > maxX || minY > maxY) return;
 
@@ -88,15 +47,6 @@ static void BinTriangle(
     {
         for (int tx = minTileX; tx <= maxTileX; ++tx)
         {
-            int tileMinX = TO_FP28_4(clipMinX + tx * TileWidth);
-            int tileMinY = TO_FP28_4(clipMinY + ty * TileHeight);
-            int tileMaxX = TO_FP28_4(tileMinX + TileWidth);
-            int tileMaxY = TO_FP28_4(tileMinY + TileHeight);
-
-            if (IsTileOutsideTriangle(x0, y0, x1, y1, x2, y2, tileMinX, tileMinY, tileMaxX, tileMaxY)) {
-                continue;
-            }
-
             int tileIndex = (ty + clipMinY / TileHeight) * tileGridWidth + (tx + clipMinX / TileWidth);
 
             ScreenTile* tile = &tileBins[tileIndex];
@@ -112,16 +62,17 @@ static void BinTriangle(
 static void RunTriangleBinning_(size_t id, int indexStart, int indexEnd, void* context)
 {
     const Range* range = (const Range*)context;
-    ExportVertex* transformedVertices = (ExportVertex*)range->Ptr;
+    const ExportTriangle* triangles = (const ExportTriangle*)range->Ptr;
 
     for (int i = indexStart; i < indexEnd; ++i)
     {
-        const ExportVertex& v0 = transformedVertices[i * 3 + 0];
-        const ExportVertex& v1 = transformedVertices[i * 3 + 1];
-        const ExportVertex& v2 = transformedVertices[i * 3 + 2];
+        const ExportTriangle* triangle = &triangles[i];
+        if (!IsExportedTriangle(triangle)) {
+            continue;
+        }
 
         BinTriangle<MACRO_TILE_WIDTH, MACRO_TILE_HEIGHT>(
-            v0, v1, v2,
+            triangle->Setup,
             i,
             MacroTileBins,
             MACRO_TILE_COUNT_X,
@@ -137,7 +88,7 @@ static void RunTriangleBinningPhase2_(size_t id, int indexStart, int indexEnd, v
     assert(indexEnd - indexStart == 1);
 
     const Range* range = (const Range*)context;
-    ExportVertex* transformedVertices = (ExportVertex*)range->Ptr;
+    const ExportTriangle* triangles = (const ExportTriangle*)range->Ptr;
 
     ScreenTile& macroTile = MacroTileBins[indexStart];
 
@@ -153,12 +104,8 @@ static void RunTriangleBinningPhase2_(size_t id, int indexStart, int indexEnd, v
     {
         int triangleIndex = macroTile.BinnedTriangles[i];
 
-        const ExportVertex& v0 = transformedVertices[triangleIndex * 3 + 0];
-        const ExportVertex& v1 = transformedVertices[triangleIndex * 3 + 1];
-        const ExportVertex& v2 = transformedVertices[triangleIndex * 3 + 2];
-
         BinTriangle<TILE_WIDTH, TILE_HEIGHT>(
-            v0, v1, v2,
+            triangles[triangleIndex].Setup,
             triangleIndex,
             TileBins,
             TILE_COUNT_X,
@@ -180,7 +127,8 @@ void RunTriangleBinning(bool parallelize, const Range* range)
         TileBins[i].NumTriangles = 0;
     }
 
-    int numTrianglesWritten = (range->Size / sizeof(ExportVertex)) / 3;
+    int numTrianglesWritten = (int)(range->Size / sizeof(ExportTriangle));
+
     if (parallelize) ParallelFor(ThreadPool, 0, numTrianglesWritten, THREAD_GROUP_SIZE_BINNING, &RunTriangleBinning_, true, (void*)range);
     else RunTriangleBinning_(0, 0, numTrianglesWritten, (void*)range);
 

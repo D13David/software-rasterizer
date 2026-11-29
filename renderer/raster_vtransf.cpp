@@ -117,6 +117,17 @@ static int ClipTriangleAgainstFrustum(ClipVertex verts[3], uint8_t m0, uint8_t m
     return count;
 }
 
+static PJD_INLINE void ExportClipVertexAttributes(const ClipVertex& vert, ExportAttributes* outAttribs)
+{
+    float invW         = vert.ClipSpacePos[3];
+    outAttribs->Z      = vert.ClipSpacePos[2];
+    outAttribs->InvW   = invW;
+    outAttribs->UOverW = vert.TexCoords[0] * invW;
+    outAttribs->VOverW = vert.TexCoords[1] * invW;
+    Vec3Copy(vert.Normal, outAttribs->Normal);
+    Vec3Copy(vert.Color, outAttribs->Color);
+}
+
 static vec2 TexCoordDefault = { 0, 0 };
 static vec3 ColorDefault = { 0, 0, 0 };
 static vec3 NormalDefault = { 0, 0, 0 };
@@ -140,15 +151,15 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
 
     do {
         // allocate a chunk of memory for our transformed vertex exports
-        int allocatedVertexCount = (allocationHint > 0 ? allocationHint : (end - index)) * 3;
-        const Range* range = ExportBufferReserve(ExportBuffer, allocatedVertexCount * sizeof(ExportVertex));
-        ExportVertex* exportVertexPtr = (ExportVertex*)range->Ptr;
-        assert(exportVertexPtr != NULL);
-        ExportVertex* exportVertexEndPtr = (ExportVertex*)(range->Ptr + range->Size);
+        int allocatedTriangleCount = allocationHint > 0 ? allocationHint : (end - index);
+        const Range* range = ExportBufferReserve(ExportBuffer, allocatedTriangleCount * sizeof(ExportTriangle));
+        assert(range != NULL);
+        ExportTriangle* exportPtr = (ExportTriangle*)range->Ptr;
+        ExportTriangle* exportEndPtr = (ExportTriangle*)(range->Ptr + range->Size);
 
         allocationHint = 0;
 
-        for (; index < end && exportVertexPtr < exportVertexEndPtr; ++index)
+        for (; index < end && exportPtr < exportEndPtr; ++index)
         {
             float* pos0 = (float*)InputStreamElementPtr(command->Data, inputElementPosition, stride, command->Indices[index * 3 + 0]);
             float* pos1 = (float*)InputStreamElementPtr(command->Data, inputElementPosition, stride, command->Indices[index * 3 + 1]);
@@ -198,13 +209,13 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
                 RENDER_STATS_ADD(TrianglesClipped, 1);
 
                 // estimate upper bound of triangles after clipping and triangulating
-                int maxVertices = (min(12, 3 + __popcnt(out0 | out1 | out2)) - 2) * 3;
+                int maxTriangles = min(12, 3 + (int)__popcnt(out0 | out1 | out2)) - 2;
 
                 // not enough buffer space remaining to hold all triangles, start over
-                ptrdiff_t numFreeVertices = exportVertexEndPtr - exportVertexPtr;
-                if (numFreeVertices < maxVertices)
+                ptrdiff_t numFreeTriangles = exportEndPtr - exportPtr;
+                if (numFreeTriangles < maxTriangles)
                 {
-                    allocationHint = maxVertices;
+                    allocationHint = maxTriangles;
                     break;
                 }
 
@@ -243,30 +254,24 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
                 ClipVertex v2 = clipped[i + 1];
                 ClipToScreen(v2.ClipSpacePos, PJD_FB_WIDTH - 1, PJD_FB_HEIGHT - 1, v2.ClipSpacePos);
 
-#define EXPORT_VERTEX(idx, vert) do {                                   \
-        float invW = vert.ClipSpacePos[3];                              \
-        exportVertexPtr[(idx)].ScreenX = vert.ClipSpacePos[0];          \
-        exportVertexPtr[(idx)].ScreenY = vert.ClipSpacePos[1];          \
-        exportVertexPtr[(idx)].InvW    = invW;                          \
-        exportVertexPtr[(idx)].Z       = vert.ClipSpacePos[2];          \
-        exportVertexPtr[(idx)].UOverW  = vert.TexCoords[0] * invW;      \
-        exportVertexPtr[(idx)].VOverW  = vert.TexCoords[1] * invW;      \
-        Vec3Copy(vert.Color, exportVertexPtr[(idx)].Color);             \
-        Vec3Copy(vert.Normal, exportVertexPtr[(idx)].Normal);           \
-    } while (0)
+                if (!SetupTriangle(v0.ClipSpacePos[0], v0.ClipSpacePos[1], 
+                                   v1.ClipSpacePos[0], v1.ClipSpacePos[1], 
+                                   v2.ClipSpacePos[0], v2.ClipSpacePos[1], &exportPtr->Setup)) {
+                    continue;
+                }
 
-                EXPORT_VERTEX(0, v0);
-                EXPORT_VERTEX(1, v1);
-                EXPORT_VERTEX(2, v2);
+                ExportClipVertexAttributes(v0, &exportPtr->Vertex[0]);
+                ExportClipVertexAttributes(v1, &exportPtr->Vertex[1]);
+                ExportClipVertexAttributes(v2, &exportPtr->Vertex[2]);
 
-                exportVertexPtr += 3;
+                ++exportPtr;
 
                 RENDER_STATS_ADD(TrianglesRendered, 1);
             }
         }
 
-        ptrdiff_t numFreeVertices = exportVertexEndPtr - exportVertexPtr;
-        memset(exportVertexPtr, 0, numFreeVertices * sizeof(ExportVertex));
+        ptrdiff_t numFreeTriangles = exportEndPtr - exportPtr;
+        memset(exportPtr, 0, numFreeTriangles * sizeof(ExportTriangle));
 
         // publish the written range
         ExportBufferPublish(ExportBuffer, range);

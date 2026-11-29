@@ -85,16 +85,35 @@ typedef struct ScreenTile
     PJD_ALIGN(64) AtomicInt NumTriangles;
 } ScreenTile;
 
-typedef struct PJD_ALIGN(64) ExportVertex
+typedef struct PJD_ALIGN(64) TriSetup
 {
-    float ScreenX, ScreenY;    //           4 byte
-    float Z;                   // z         4 byte
+    int     Edges[3][3];            // {A, B, C} per edge                           36 byte
+    int8_t  Bias[3];                // edge bias per edge (0, -1)                    3 byte
+    int8_t  Pad;                    //                                               1 byte
+    float   InvArea;                // 1 / (2 * signed area), 0 mark a hole          4 byte
+    int16_t MinX, MinY, MaxX, MaxY; // quad-aligned screen bounds                    8 byte
+    int16_t X[3], Y[3];             // snapped vertex position, 28.4 fixed-point    12 byte
+} TriSetup;
+
+static_assert(sizeof(TriSetup), "TriSetup needs to stay within one cache-line");
+
+typedef struct ExportAttributes
+{
+    float Z;                   // z / w     4 byte
     float InvW;                // 1 / w     4 byte
     float UOverW;              // u / w     4 byte
     float VOverW;              // v / w     4 byte
-    vec4  Color;               // rgbX     12 byte
-    vec4  Normal;              // xyzX     12 byte
-} ExportVertex;
+    vec3  Color;               // rgbX     12 byte
+    vec3  Normal;              // xyzX     12 byte
+} ExportAttributes;
+
+typedef struct PJD_ALIGN(64) ExportTriangle
+{
+    TriSetup         Setup;     //  64 byte
+    ExportAttributes Vertex[3]; // 120 byte (+8 padding)
+} ExportTriangle;
+
+static_assert(sizeof(ExportTriangle) == 192, "ExportTriangle size changed");
 
 typedef struct VertexTransformCommand
 {
@@ -162,6 +181,55 @@ static PJD_INLINE void ComputeAABB(int x0, int y0, int x1, int y1, int x2, int y
     out[1] = ymin;
     out[2] = xmax;
     out[3] = ymax;
+}
+
+static PJD_INLINE int EdgeBias(int x1, int y1, int x2, int y2)
+{
+    return -((y1 < y2) || (y1 == y2 && x1 > x2));
+}
+
+static PJD_INLINE bool SetupTriangle(float sx0, float sy0, float sx1, float sy1, float sx2, float sy2, TriSetup* outSetup)
+{
+    int x0 = TO_FP28_4(sx0), y0 = TO_FP28_4(sy0);
+    int x1 = TO_FP28_4(sx1), y1 = TO_FP28_4(sy1);
+    int x2 = TO_FP28_4(sx2), y2 = TO_FP28_4(sy2);
+
+    int area = Edge(x0, y0, x1, y1, x2, y2);
+    if (area <= 0) {
+        return false;
+    }
+
+    outSetup->Edges[0][0] = y1 - y2; outSetup->Edges[0][1] = x2 - x1; outSetup->Edges[0][2] = x1 * y2 - y1 * x2;
+    outSetup->Edges[1][0] = y2 - y0; outSetup->Edges[1][1] = x0 - x2; outSetup->Edges[1][2] = x2 * y0 - y2 * x0;
+    outSetup->Edges[2][0] = y0 - y1; outSetup->Edges[2][1] = x1 - x0; outSetup->Edges[2][2] = x0 * y1 - y0 * x1;
+
+    outSetup->Bias[0] = (int8_t)EdgeBias(x1, y1, x2, y2);
+    outSetup->Bias[1] = (int8_t)EdgeBias(x2, y2, x0, y0);
+    outSetup->Bias[2] = (int8_t)EdgeBias(x0, y0, x1, y1);
+
+    outSetup->InvArea = 1.0f / area;
+
+    vec4i bounds;
+    ComputeAABB(x0, y0, x1, y1, x2, y2, bounds);
+    outSetup->MinX = (int16_t)bounds[0];
+    outSetup->MinY = (int16_t)bounds[1];
+    outSetup->MaxX = (int16_t)bounds[2];
+    outSetup->MaxY = (int16_t)bounds[3];
+
+    outSetup->X[0] = (int16_t)x0; outSetup->X[1] = (int16_t)x1; outSetup->X[2] = (int16_t)x2;
+    outSetup->Y[0] = (int16_t)y0; outSetup->Y[1] = (int16_t)y1; outSetup->Y[2] = (int16_t)y2;
+
+    return true;
+}
+
+static PJD_INLINE bool IsExportedTriangle(const ExportTriangle* tri)
+{
+    return tri->Setup.InvArea > 0.0f;
+}
+
+static PJD_INLINE int EvalEdge(const int edge[3], int x, int y)
+{
+    return (int)((int64_t)edge[0] * x + (int64_t)edge[1] * y + edge[2]);
 }
 
 void WriteFramebufferDirect(int offset, rgba8 color);

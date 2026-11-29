@@ -83,7 +83,9 @@ void RasterizerInitialize(const RasterizerDesc& init)
 #endif
     ThreadPool = ThreadPoolInit(numThreads, 1024 * 32);
 
-    size_t regionSize = THREAD_GROUP_SIZE_VTRANSFORM * sizeof(ExportVertex) * 15; // upper bound for clipped vertices per region
+    assert(Ctx.Out.Width * SUBPIXEL_SCALE <= INT16_MAX && Ctx.Out.Height * SUBPIXEL_SCALE <= INT16_MAX);
+
+    size_t regionSize = THREAD_GROUP_SIZE_VTRANSFORM * sizeof(ExportTriangle) * 5; // upper bound for clipped triangles per region
     size_t maxRegions = (EXPORT_BUFFER_SIZE + regionSize - 1) / regionSize;
     ExportBuffer = ExportBufferCreate(EXPORT_BUFFER_SIZE, maxRegions);
 
@@ -246,16 +248,21 @@ rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel)
 
 static void RunDrawTrianglesWireframe(const Range* range, rgba8 color)
 {
-    int numVertices = (range->Size / sizeof(ExportVertex));
-    ExportVertex* vertexStart = (ExportVertex*)range->Ptr;
-    for (int i = 0; i < numVertices; i += 3)
+    int numTriangles = (range->Size / sizeof(ExportTriangle));
+    const ExportTriangle* triangles = (const ExportTriangle*)range->Ptr;
+    for (int i = 0; i < numTriangles; ++i)
     {
-        ExportVertex* v0 = &vertexStart[i+0];
-        ExportVertex* v1 = &vertexStart[i+1];
-        ExportVertex* v2 = &vertexStart[i+2];
-        DrawLine(v0->ScreenX, v0->ScreenY, v1->ScreenX, v1->ScreenY, color, 2);
-        DrawLine(v1->ScreenX, v1->ScreenY, v2->ScreenX, v2->ScreenY, color, 2);
-        DrawLine(v2->ScreenX, v2->ScreenY, v0->ScreenX, v0->ScreenY, color, 2);
+        const ExportTriangle* triangle = &triangles[i];
+        if (!IsExportedTriangle(triangle)) {
+            continue;
+        }
+
+        const int16_t* X = triangle->Setup.X;
+        const int16_t* Y = triangle->Setup.Y;
+
+        DrawLine(X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, color, 2);
+        DrawLine(X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, color, 2);
+        DrawLine(X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, color, 2);
     }
 }
 

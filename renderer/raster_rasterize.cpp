@@ -120,7 +120,7 @@ static rgba8 DebugViewMipLevel(float mipLevel)
 }
 #endif
 
-static TileCoverage ClassifyTile(int tileMinX, int tileMinY, int tileMaxX, int tileMaxY, int edges[3][3])
+static TileCoverage ClassifyTile(int tileMinX, int tileMinY, int tileMaxX, int tileMaxY, const int edges[3][3])
 {
     int allInside = 1;
     int allOutside = 0;
@@ -188,35 +188,26 @@ static PJD_INLINE void ShadeQuad(int tileCoverageMask, const int writeIndex[4], 
     }
 }
 
-static int EdgeBias(int x1, int y1, int x2, int y2)
-{
-    return -((y1 < y2) || (y1 == y2 && x1 > x2));
-}
-
 template<bool fullyCovered>
-static void RasterizeQuadLinearEdgeIncrement(const ExportVertex* v0, const ExportVertex* v1, const ExportVertex* v2, vec4i bounds, int tileIndex)
+static void RasterizeQuadLinearEdgeIncrement(const TriSetup* setup, const ExportAttributes* v0, const ExportAttributes* v1, const ExportAttributes* v2, vec4i bounds, int tileIndex)
 {
-    int x0 = TO_FP28_4(v0->ScreenX), y0 = TO_FP28_4(v0->ScreenY);
-    int x1 = TO_FP28_4(v1->ScreenX), y1 = TO_FP28_4(v1->ScreenY);
-    int x2 = TO_FP28_4(v2->ScreenX), y2 = TO_FP28_4(v2->ScreenY);
-
-    int A01 = (y0 - y1)*SUBPIXEL_SCALE, B01 = (x1 - x0)*SUBPIXEL_SCALE;
-    int A12 = (y1 - y2)*SUBPIXEL_SCALE, B12 = (x2 - x1)*SUBPIXEL_SCALE;
-    int A20 = (y2 - y0)*SUBPIXEL_SCALE, B20 = (x0 - x2)*SUBPIXEL_SCALE;
+    const int A12 = setup->Edges[0][0] * SUBPIXEL_SCALE, B12 = setup->Edges[0][1] * SUBPIXEL_SCALE;
+    const int A20 = setup->Edges[1][0] * SUBPIXEL_SCALE, B20 = setup->Edges[1][1] * SUBPIXEL_SCALE;
+    const int A01 = setup->Edges[2][0] * SUBPIXEL_SCALE, B01 = setup->Edges[2][1] * SUBPIXEL_SCALE;
 
     // (minx+0.5, miny+0.5)
     int startX = (bounds[0] << SUBPIXEL_BITS) + (SUBPIXEL_SCALE >> 1);
     int startY = (bounds[1] << SUBPIXEL_BITS) + (SUBPIXEL_SCALE >> 1);
 
-    int cy0 = Edge(x1, y1, x2, y2, startX, startY) + EdgeBias(x1, y1, x2, y2);
-    int cy1 = Edge(x2, y2, x0, y0, startX, startY) + EdgeBias(x2, y2, x0, y0);
-    int cy2 = Edge(x0, y0, x1, y1, startX, startY) + EdgeBias(x0, y0, x1, y1);
+    int cy0 = EvalEdge(setup->Edges[0], startX, startY) + setup->Bias[0];
+    int cy1 = EvalEdge(setup->Edges[1], startX, startY) + setup->Bias[1];
+    int cy2 = EvalEdge(setup->Edges[2], startX, startY) + setup->Bias[2];
 
     int tileOffset = tileIndex * (TILE_WIDTH * TILE_HEIGHT);
     int tileMinX = (tileIndex % TILE_COUNT_X) * TILE_WIDTH;
     int tileMinY = (tileIndex / TILE_COUNT_X) * TILE_HEIGHT;
 
-    float invArea = 1.0f / Edge(x0, y0, x1, y1, x2, y2);
+    const float invArea = setup->InvArea;
 
     const float* depthBuffer = (const float*)Ctx.Out.DB;
     const int bufferSize = PJD_FB_WIDTH * PJD_FB_HEIGHT;
@@ -345,11 +336,10 @@ static void RasterizeQuadLinearEdgeIncrement(const ExportVertex* v0, const Expor
     RENDER_STATS_ADD(QuadsShaded, quadsShaded);
 }
 
-static void DrawTriangle(const ExportVertex* v0, const ExportVertex* v1, const ExportVertex* v2, int tileIndex)
+static void DrawTriangle(const ExportTriangle* triangle, int tileIndex)
 {
-    int x0 = TO_FP28_4(v0->ScreenX), y0 = TO_FP28_4(v0->ScreenY);
-    int x1 = TO_FP28_4(v1->ScreenX), y1 = TO_FP28_4(v1->ScreenY);
-    int x2 = TO_FP28_4(v2->ScreenX), y2 = TO_FP28_4(v2->ScreenY);
+    const TriSetup* setup = &triangle->Setup;
+    const ExportAttributes* vertices = triangle->Vertex;
 
     // clamp bounds to screen tile
     int tileMinX = (tileIndex % TILE_COUNT_X) * TILE_WIDTH;
@@ -357,13 +347,7 @@ static void DrawTriangle(const ExportVertex* v0, const ExportVertex* v1, const E
     int tileMaxX = tileMinX + TILE_WIDTH;
     int tileMaxY = tileMinY + TILE_HEIGHT;
 
-    int edges[3][3] = {
-        {y1 - y2, x2 - x1, x1 * y2 - y1 * x2},
-        {y2 - y0, x0 - x2, x2 * y0 - y2 * x0},
-        {y0 - y1, x1 - x0, x0 * y1 - y0 * x1}
-    };
-
-    TileCoverage coverage = ClassifyTile(tileMinX << SUBPIXEL_BITS, tileMinY << SUBPIXEL_BITS, tileMaxX << SUBPIXEL_BITS, tileMaxY << SUBPIXEL_BITS, edges);
+    TileCoverage coverage = ClassifyTile(tileMinX << SUBPIXEL_BITS, tileMinY << SUBPIXEL_BITS, tileMaxX << SUBPIXEL_BITS, tileMaxY << SUBPIXEL_BITS, setup->Edges);
 
 #if DEBUG_TILE_CLASSIFICATION
     TouchTile(tileIndex, coverage);
@@ -376,22 +360,20 @@ static void DrawTriangle(const ExportVertex* v0, const ExportVertex* v1, const E
     }
 
     vec4i bounds;
-    ComputeAABB(x0, y0, x1, y1, x2, y2, bounds);
-
-    bounds[0] = max(bounds[0], tileMinX);
-    bounds[1] = max(bounds[1], tileMinY);
-    bounds[2] = min(bounds[2], tileMaxX);
-    bounds[3] = min(bounds[3], tileMaxY);
+    bounds[0] = max((int)setup->MinX, tileMinX);
+    bounds[1] = max((int)setup->MinY, tileMinY);
+    bounds[2] = min((int)setup->MaxX, tileMaxX);
+    bounds[3] = min((int)setup->MaxY, tileMaxY);
 
     if (coverage == TileFullCoverage)
     {
         RENDER_STATS_ADD(TilesFull, 1);
-        RasterizeQuadLinearEdgeIncrement<true>(v0, v1, v2, bounds, tileIndex);
+        RasterizeQuadLinearEdgeIncrement<true>(setup, &vertices[0], &vertices[1], &vertices[2], bounds, tileIndex);
     }
     else
     {
         RENDER_STATS_ADD(TilesPartial, 1);
-        RasterizeQuadLinearEdgeIncrement<false>(v0, v1, v2, bounds, tileIndex);
+        RasterizeQuadLinearEdgeIncrement<false>(setup, &vertices[0], &vertices[1], &vertices[2], bounds, tileIndex);
     }
 }
 
@@ -405,8 +387,8 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
 
         for (int j = 0; j < tile->NumTriangles; ++j)
         {
-            ExportVertex* transformedVertices = (ExportVertex*)range->Ptr + tile->BinnedTriangles[j] * 3;
-            DrawTriangle(&transformedVertices[0], &transformedVertices[1], &transformedVertices[2], i);
+            const ExportTriangle* triangle = (const ExportTriangle*)range->Ptr + tile->BinnedTriangles[j];
+            DrawTriangle(triangle, i);
         }
     }
 }
