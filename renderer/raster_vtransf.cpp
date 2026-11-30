@@ -153,7 +153,17 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
         // allocate a chunk of memory for our transformed vertex exports
         int allocatedTriangleCount = allocationHint > 0 ? allocationHint : (end - index);
         const Range* range = ExportBufferReserve(ExportBuffer, allocatedTriangleCount * sizeof(ExportTriangle));
-        assert(range != NULL);
+
+        if (range == NULL)
+        {
+            VertexTransformSpillover* leftovers = command->Spillover;
+            int slot = leftovers->Count.fetch_add(1, std::memory_order_relaxed);
+            assert(slot < VERTEX_TRANSFORM_MAX_LEFTOVERS);
+            leftovers->Entries[slot].Indices = command->Indices + (size_t)index * 3;
+            leftovers->Entries[slot].NumPrimitives = end - index;
+            return;
+        }
+
         ExportTriangle* exportPtr = (ExportTriangle*)range->Ptr;
         ExportTriangle* exportEndPtr = (ExportTriangle*)(range->Ptr + range->Size);
 
@@ -263,6 +273,7 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
                 ExportClipVertexAttributes(v0, &exportPtr->Vertex[0]);
                 ExportClipVertexAttributes(v1, &exportPtr->Vertex[1]);
                 ExportClipVertexAttributes(v2, &exportPtr->Vertex[2]);
+                exportPtr->DrawIndex = command->DrawIndex;
 
                 ++exportPtr;
 
@@ -282,6 +293,15 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
 void RunVertexTransform(bool parallelize, int numPrimitives, VertexTransformCommand* command)
 {
     PROFILE_AUTO("Vertex Transform");
-    if (parallelize) ParallelFor(ThreadPool, 0, numPrimitives, THREAD_GROUP_SIZE_VTRANSFORM, &RunVertexTransform_, true, command);
-    else RunVertexTransform_(0, 0, numPrimitives, command);
+    if (parallelize && numPrimitives > 2 * THREAD_GROUP_SIZE_VTRANSFORM)
+    {
+        ParallelFor(ThreadPool, 0, numPrimitives, THREAD_GROUP_SIZE_VTRANSFORM, &RunVertexTransform_, true, command);
+    }
+    else
+    {
+        for (int start = 0; start < numPrimitives; start += THREAD_GROUP_SIZE_VTRANSFORM)
+        {
+            RunVertexTransform_(0, start, min(start + THREAD_GROUP_SIZE_VTRANSFORM, numPrimitives), command);
+        }
+    }
 }

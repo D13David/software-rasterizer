@@ -18,6 +18,8 @@ typedef struct Range
 ExportBufferHandle ExportBufferCreate(size_t capacity, size_t maxRanges);
 void ExportBufferDestroy(ExportBufferHandle buffer);
 size_t ExportBufferCapacity(ExportBufferHandle buffer);
+size_t ExportBufferAvailableBytes(ExportBufferHandle buffer);
+size_t ExportBufferAvailableRanges(ExportBufferHandle buffer);
 void ExportBufferReset(ExportBufferHandle buffer, bool forceFlush);
 
 // producer API

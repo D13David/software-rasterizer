@@ -86,41 +86,28 @@ const Range* ExportBufferReserve(ExportBufferHandle buffer, size_t size)
         return NULL;
     }
 
-    size_t currentOffset = std::atomic_load_explicit(&buffer->ReservedOffset, std::memory_order_relaxed);
+    EnterCriticalSection(&buffer->RangeLock);
 
-    while (true)
+    const size_t currentOffset = buffer->ReservedOffset.load(std::memory_order_relaxed);
+    const size_t rangeIndex = buffer->NextRegionIndex.load(std::memory_order_relaxed);
+
+    if (size > buffer->Capacity - currentOffset || rangeIndex >= buffer->MaxRanges) 
     {
-        if (currentOffset > buffer->Capacity) {
-            return NULL;
-        }
-
-        if (size > buffer->Capacity - currentOffset) {
-            return NULL;
-        }
-
-        const size_t newOffset = currentOffset + size;
-
-        // CAS allocate space in backing memory, loop till fitting range was found
-        if (!std::atomic_compare_exchange_weak_explicit(&buffer->ReservedOffset, &currentOffset,
-            newOffset, std::memory_order_acq_rel, std::memory_order_relaxed)) 
-        {
-            continue;
-        }
-
-        // allocate a slot for the new range
-        size_t rangeIndex = std::atomic_fetch_add_explicit(&buffer->NextRegionIndex, 1, std::memory_order_relaxed);
-        if (rangeIndex >= buffer->MaxRanges) 
-        {
-            return NULL;
-        }
-
-        RangeInt* range = &buffer->Ranges[rangeIndex];
-        range->Ptr = &buffer->Memory[currentOffset];
-        range->Size = size;
-        range->Published.store(false, std::memory_order_relaxed);
-
-        return range;
+        LeaveCriticalSection(&buffer->RangeLock);
+        return NULL;
     }
+
+    RangeInt* range = &buffer->Ranges[rangeIndex];
+    range->Ptr = &buffer->Memory[currentOffset];
+    range->Size = size;
+    range->Published.store(false, std::memory_order_relaxed);
+
+    buffer->ReservedOffset.store(currentOffset + size, std::memory_order_relaxed);
+    buffer->NextRegionIndex.store(rangeIndex + 1, std::memory_order_relaxed);
+
+    LeaveCriticalSection(&buffer->RangeLock);
+
+    return range;
 }
 
 void ExportBufferPublish(ExportBufferHandle buffer, const Range* range)
@@ -175,6 +162,24 @@ size_t ExportBufferCapacity(ExportBufferHandle buffer)
         return 0;
     }
     return buffer->Capacity;
+}
+
+size_t ExportBufferAvailableBytes(ExportBufferHandle buffer)
+{
+    if (!buffer) {
+        return 0;
+    }
+    size_t reserved = buffer->ReservedOffset.load(std::memory_order_relaxed);
+    return reserved < buffer->Capacity ? buffer->Capacity - reserved : 0;
+}
+
+size_t ExportBufferAvailableRanges(ExportBufferHandle buffer)
+{
+    if (!buffer) {
+        return 0;
+    }
+    size_t next = buffer->NextRegionIndex.load(std::memory_order_relaxed);
+    return next < buffer->MaxRanges ? buffer->MaxRanges - next : 0;
 }
 
 void ExportBufferReset(ExportBufferHandle buffer, bool forceFlush)

@@ -148,7 +148,7 @@ static TileCoverage ClassifyTile(int tileMinX, int tileMinY, int tileMaxX, int t
     return (TileCoverage)((allOutside << 1) | allInside);
 }
 
-static PJD_INLINE rgba8 ShadePixel(float mipLevel, const Interpolants* interp, bool* discard DEBUG_VIEW_ONLY_ARG(DebugParams params))
+static PJD_INLINE rgba8 ShadePixel(const DrawCallState* state, float mipLevel, const Interpolants* interp, bool* discard DEBUG_VIEW_ONLY_ARG(DebugParams params))
 {
 #if PJD_DEBUG_VIEW_ENABLED
     switch (Ctx.DebugMode)
@@ -163,10 +163,10 @@ static PJD_INLINE rgba8 ShadePixel(float mipLevel, const Interpolants* interp, b
     }
 #endif
 
-    return Ctx.PixelShader(mipLevel, interp, discard);
+    return state->PixelShader(mipLevel, interp, discard);
 }
 
-static PJD_INLINE void ShadeQuad(int tileCoverageMask, const int writeIndex[4], float mipLevel, const Interpolants interpolants[4] DEBUG_VIEW_ONLY_ARG(DebugParams params), int bufferOffset = 0)
+static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMask, const int writeIndex[4], float mipLevel, const Interpolants interpolants[4] DEBUG_VIEW_ONLY_ARG(DebugParams params), int bufferOffset = 0)
 {
     float* depthBuffer = (float*)Ctx.Out.DB;
 
@@ -177,10 +177,10 @@ static PJD_INLINE void ShadeQuad(int tileCoverageMask, const int writeIndex[4], 
         }
 
         bool discard = false;
-        rgba8 color = ShadePixel(mipLevel, &interpolants[i], &discard DEBUG_VIEW_ONLY_ARG(params));
+        rgba8 color = ShadePixel(state, mipLevel, &interpolants[i], &discard DEBUG_VIEW_ONLY_ARG(params));
         if (!discard) 
         {
-            if (Ctx.DepthWriteEnabled) {
+            if (state->DepthWriteEnabled) {
                 depthBuffer[writeIndex[i]] = I(i, z);
             }
             WriteFramebufferDirect(writeIndex[i], color);
@@ -189,7 +189,7 @@ static PJD_INLINE void ShadeQuad(int tileCoverageMask, const int writeIndex[4], 
 }
 
 template<bool fullyCovered>
-static void RasterizeQuadLinearEdgeIncrement(const TriSetup* setup, const ExportAttributes* v0, const ExportAttributes* v1, const ExportAttributes* v2, vec4i bounds, int tileIndex)
+static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const TriSetup* setup, const ExportAttributes* v0, const ExportAttributes* v1, const ExportAttributes* v2, vec4i bounds, int tileIndex)
 {
     const int A12 = setup->Edges[0][0] * SUBPIXEL_SCALE, B12 = setup->Edges[0][1] * SUBPIXEL_SCALE;
     const int A20 = setup->Edges[1][0] * SUBPIXEL_SCALE, B20 = setup->Edges[1][1] * SUBPIXEL_SCALE;
@@ -313,8 +313,8 @@ static void RasterizeQuadLinearEdgeIncrement(const TriSetup* setup, const Export
             float dvdy2 = dvdy * dvdy;
 
             float rho2 = max(dudx2 + dvdx2, dudy2 + dvdy2);
-            float mipLevel = 0.5f * Log2Fast(rho2 * Ctx.Texture.Width * Ctx.Texture.Width);
-            mipLevel = Clamp(mipLevel, 0.0f, (float)Ctx.Texture.MipLevels - 1);
+            float mipLevel = 0.5f * Log2Fast(rho2 * state->Texture.Width * state->Texture.Width);
+            mipLevel = Clamp(mipLevel, 0.0f, (float)state->Texture.MipLevels - 1);
 
 #if PJD_DEBUG_VIEW_ENABLED
             DebugParams debugParams = { dudx, dudy, dvdx, dvdy };
@@ -324,7 +324,7 @@ static void RasterizeQuadLinearEdgeIncrement(const TriSetup* setup, const Export
             ++quadsShaded;
 #endif
 
-            ShadeQuad(tileCoverageMask, index, mipLevel, interpolants DEBUG_VIEW_ONLY_ARG(debugParams), tileOffset);
+            ShadeQuad(state, tileCoverageMask, index, mipLevel, interpolants DEBUG_VIEW_ONLY_ARG(debugParams), tileOffset);
         }
 
         cy0 += 2 * B12;
@@ -336,7 +336,7 @@ static void RasterizeQuadLinearEdgeIncrement(const TriSetup* setup, const Export
     RENDER_STATS_ADD(QuadsShaded, quadsShaded);
 }
 
-static void DrawTriangle(const ExportTriangle* triangle, int tileIndex)
+static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* state, int tileIndex)
 {
     const TriSetup* setup = &triangle->Setup;
     const ExportAttributes* vertices = triangle->Vertex;
@@ -368,27 +368,37 @@ static void DrawTriangle(const ExportTriangle* triangle, int tileIndex)
     if (coverage == TileFullCoverage)
     {
         RENDER_STATS_ADD(TilesFull, 1);
-        RasterizeQuadLinearEdgeIncrement<true>(setup, &vertices[0], &vertices[1], &vertices[2], bounds, tileIndex);
+        RasterizeQuadLinearEdgeIncrement<true>(state, setup, &vertices[0], &vertices[1], &vertices[2], bounds, tileIndex);
     }
     else
     {
         RENDER_STATS_ADD(TilesPartial, 1);
-        RasterizeQuadLinearEdgeIncrement<false>(setup, &vertices[0], &vertices[1], &vertices[2], bounds, tileIndex);
+        RasterizeQuadLinearEdgeIncrement<false>(state, setup, &vertices[0], &vertices[1], &vertices[2], bounds, tileIndex);
     }
 }
 
 static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexEnd, void* context)
 {
     const Range* range = (const Range*)context;
+    const DrawCallState* state = NULL;
 
     for (int i = tileIndexStart; i < tileIndexEnd; ++i)
     {
         ScreenTile* tile = &TileBins[i];
+        const int count = tile->NumTriangles.load(std::memory_order_relaxed);
 
-        for (int j = 0; j < tile->NumTriangles; ++j)
+        for (int j = 0; j < count; ++j)
         {
             const ExportTriangle* triangle = (const ExportTriangle*)range->Ptr + tile->BinnedTriangles[j];
-            DrawTriangle(triangle, i);
+
+            const DrawCallState* triangleState = &DrawStates[triangle->DrawIndex];
+            if (triangleState != state)
+            {
+                state = triangleState;
+                CurrentDrawState = triangleState;
+            }
+
+            DrawTriangle(triangle, state, i);
         }
     }
 }
@@ -396,6 +406,7 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
 void RunRasterizeTriangles(bool parallelize, const Range* range)
 {
     PROFILE_AUTO("Rasterize");
-    if (parallelize) ParallelFor(ThreadPool, 0, MAX_TILES, THREAD_GROUP_SIZE_RASTERIZE, &RunRasterizeTriangles_, true, (void*)range);
-    else RunRasterizeTriangles_(0, 0, MAX_TILES, (void*)range);
+    const int numTiles = TILE_COUNT_X * TILE_COUNT_Y;
+    if (parallelize) ParallelFor(ThreadPool, 0, numTiles, THREAD_GROUP_SIZE_RASTERIZE, &RunRasterizeTriangles_, true, (void*)range);
+    else RunRasterizeTriangles_(0, 0, numTiles, (void*)range);
 }

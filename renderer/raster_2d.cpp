@@ -293,8 +293,13 @@ static void DrawPixelToScreenSafe(int x, int y, rgba8 color)
 
 void RasterMode2D(bool direct)
 {
-    if (direct) DrawFunc = DrawPixelToScreen;
-    else DrawFunc = DrawPixel;
+    if (direct) {
+        DrawFunc = DrawPixelToScreen;
+    }
+    else {
+        FlushDraws();
+        DrawFunc = DrawPixel;
+    }
 }
 
 void DrawLine(int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness /*= 1*/, LineStyle style /*= SOLID_LINE */)

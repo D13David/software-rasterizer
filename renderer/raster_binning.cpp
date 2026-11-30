@@ -8,7 +8,9 @@
 ScreenTile            TileBins[MAX_TILES];
 ScreenTile            MacroTileBins[MAX_MACRO_TILES];
 
-template<int TileWidth, int TileHeight>
+static std::atomic<bool> BinOverflow;
+
+template<int TileWidth, int TileHeight, int MaxTrianglesPerTile>
 static void BinTriangle(
     const TriSetup& setup,
     int triangleIndex,
@@ -54,15 +56,87 @@ static void BinTriangle(
                 &tile->NumTriangles,
                 1,
                 std::memory_order_relaxed);
+
+            if (index >= MaxTrianglesPerTile)
+            {
+                BinOverflow.store(true, std::memory_order_relaxed);
+                continue;
+            }
+
             tile->BinnedTriangles[index] = triangleIndex;
         }
     }
 }
 
+static void SortTriangleIndices(int* keys, int count, int* scratch, int numTriangles)
+{
+    bool sorted = true;
+    for (int i = 1; i < count; ++i)
+    {
+        if (keys[i - 1] > keys[i]) {
+            sorted = false;
+            break;
+        }
+    }
+
+    if (sorted) {
+        return;
+    }
+
+    const int RADIX_BITS = 10;
+    const int RADIX_SIZE = 1 << RADIX_BITS;
+
+    int bits = 1;
+    while ((1 << bits) < numTriangles) {
+        ++bits;
+    }
+
+    const int passes = (bits + RADIX_BITS - 1) / RADIX_BITS;
+
+    int* src = keys;
+    int* dst = scratch;
+
+    for (int pass = 0; pass < passes; ++pass)
+    {
+        const int shift = pass * RADIX_BITS;
+
+        int offsets[RADIX_SIZE] = {};
+        for (int i = 0; i < count; ++i) {
+            ++offsets[(src[i] >> shift) & (RADIX_SIZE - 1)];
+        }
+
+        int sum = 0;
+        for (int d = 0; d < RADIX_SIZE; ++d)
+        {
+            int c = offsets[d];
+            offsets[d] = sum;
+            sum += c;
+        }
+
+        for (int i = 0; i < count; ++i) {
+            dst[offsets[(src[i] >> shift) & (RADIX_SIZE - 1)]++] = src[i];
+        }
+
+        int* tmp = src;
+        src = dst;
+        dst = tmp;
+    }
+
+    if (src != keys) {
+        memcpy(keys, src, count * sizeof(int));
+    }
+}
+
+typedef struct BinningContext
+{
+    const Range* Range;
+    int          NumTriangles;
+} BinningContext;
+
 static void RunTriangleBinning_(size_t id, int indexStart, int indexEnd, void* context)
 {
-    const Range* range = (const Range*)context;
-    const ExportTriangle* triangles = (const ExportTriangle*)range->Ptr;
+    const BinningContext* binning = (const BinningContext*)context;
+    const ExportTriangle* triangles = (const ExportTriangle*)binning->Range->Ptr;
 
     for (int i = indexStart; i < indexEnd; ++i)
     {
@@ -71,7 +145,7 @@ static void RunTriangleBinning_(size_t id, int indexStart, int indexEnd, void* c
             continue;
         }
 
-        BinTriangle<MACRO_TILE_WIDTH, MACRO_TILE_HEIGHT>(
+        BinTriangle<MACRO_TILE_WIDTH, MACRO_TILE_HEIGHT, MAX_TRIS_PER_MACRO_TILE>(
             triangle->Setup,
             i,
             MacroTileBins,
@@ -87,51 +161,68 @@ static void RunTriangleBinningPhase2_(size_t id, int indexStart, int indexEnd, v
     // tasks runs on one macro tile each
     assert(indexEnd - indexStart == 1);
 
-    const Range* range = (const Range*)context;
-    const ExportTriangle* triangles = (const ExportTriangle*)range->Ptr;
+    const BinningContext* binning = (const BinningContext*)context;
+    const ExportTriangle* triangles = (const ExportTriangle*)binning->Range->Ptr;
 
-    ScreenTile& macroTile = MacroTileBins[indexStart];
-
-    int macroX = indexStart % MACRO_TILE_COUNT_X;
-    int macroY = indexStart / MACRO_TILE_COUNT_X;
-
-    int macroMinX = macroX * MACRO_TILE_WIDTH;
-    int macroMinY = macroY * MACRO_TILE_HEIGHT;
-    int macroMaxX = macroMinX + MACRO_TILE_WIDTH - 1;
-    int macroMaxY = macroMinY + MACRO_TILE_HEIGHT - 1;
-
-    for (int i = 0; i < macroTile.NumTriangles; ++i)
+    for (int macroIndex = indexStart; macroIndex < indexEnd; ++macroIndex)
     {
-        int triangleIndex = macroTile.BinnedTriangles[i];
+        ScreenTile& macroTile = MacroTileBins[macroIndex];
+        const int count = macroTile.NumTriangles.load(std::memory_order_relaxed);
+        if (count == 0) {
+            continue;
+        }
 
-        BinTriangle<TILE_WIDTH, TILE_HEIGHT>(
-            triangles[triangleIndex].Setup,
-            triangleIndex,
-            TileBins,
-            TILE_COUNT_X,
-            macroMinX, macroMinY,
-            macroMinX + MACRO_TILE_WIDTH - 1,
-            macroMinY + MACRO_TILE_HEIGHT - 1
-        );
+        SortTriangleIndices(macroTile.BinnedTriangles, count, &MacroTileSortScratch[macroIndex * MAX_TRIS_PER_MACRO_TILE], binning->NumTriangles);
+
+        int macroX = macroIndex % MACRO_TILE_COUNT_X;
+        int macroY = macroIndex / MACRO_TILE_COUNT_X;
+
+        int macroMinX = macroX * MACRO_TILE_WIDTH;
+        int macroMinY = macroY * MACRO_TILE_HEIGHT;
+
+        for (int i = 0; i < count; ++i)
+        {
+            int triangleIndex = macroTile.BinnedTriangles[i];
+
+            BinTriangle<TILE_WIDTH, TILE_HEIGHT, MAX_TRIS_PER_TILE>(
+                triangles[triangleIndex].Setup,
+                triangleIndex,
+                TileBins,
+                TILE_COUNT_X,
+                macroMinX, macroMinY,
+                macroMinX + MACRO_TILE_WIDTH - 1,
+                macroMinY + MACRO_TILE_HEIGHT - 1
+            );
+        }
     }
 }
 
-void RunTriangleBinning(bool parallelize, const Range* range)
+bool RunTriangleBinning(bool parallelize, const Range* range)
 {
     PROFILE_AUTO("Triangle Binning");
 
-    for (int i = 0; i < MAX_MACRO_TILES; ++i) {
-        MacroTileBins[i].NumTriangles = 0;
+    const int numMacroTiles = MACRO_TILE_COUNT_X * MACRO_TILE_COUNT_Y;
+    const int numTiles = TILE_COUNT_X * TILE_COUNT_Y;
+
+    for (int i = 0; i < numMacroTiles; ++i) {
+        MacroTileBins[i].NumTriangles.store(0, std::memory_order_relaxed);
     }
-    for (int i = 0; i < MAX_TILES; ++i) {
-        TileBins[i].NumTriangles = 0;
+    for (int i = 0; i < numTiles; ++i) {
+        TileBins[i].NumTriangles.store(0, std::memory_order_relaxed);
     }
 
-    int numTrianglesWritten = (int)(range->Size / sizeof(ExportTriangle));
+    BinOverflow.store(false, std::memory_order_relaxed);
 
-    if (parallelize) ParallelFor(ThreadPool, 0, numTrianglesWritten, THREAD_GROUP_SIZE_BINNING, &RunTriangleBinning_, true, (void*)range);
-    else RunTriangleBinning_(0, 0, numTrianglesWritten, (void*)range);
+    BinningContext context = {
+        range,
+        (int)(range->Size / sizeof(ExportTriangle))
+    };
 
-    if (parallelize) ParallelFor(ThreadPool, 0, MAX_MACRO_TILES, 1, &RunTriangleBinningPhase2_, true, (void*)range);
-    else RunTriangleBinningPhase2_(0, 0, MAX_MACRO_TILES, (void*)range);
+    if (parallelize) ParallelFor(ThreadPool, 0, context.NumTriangles, THREAD_GROUP_SIZE_BINNING, &RunTriangleBinning_, true, &context);
+    else RunTriangleBinning_(0, 0, context.NumTriangles, &context);
+
+    if (parallelize) ParallelFor(ThreadPool, 0, numMacroTiles, 1, &RunTriangleBinningPhase2_, true, &context);
+    else RunTriangleBinningPhase2_(0, 0, numMacroTiles, &context);
+
+    return !BinOverflow.load(std::memory_order_relaxed);
 }

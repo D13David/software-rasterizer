@@ -43,6 +43,17 @@ using AtomicInt = std::atomic<int>;
 
 #define MAX_TRIS_PER_TILE   1024
 
+// tris per 8x8 tiles
+#define MAX_TRIS_PER_MACRO_TILE 1024
+
+// draws recorded before a flush is forced
+#define MAX_DRAWS_PER_FLUSH 4096
+
+// one vertex transform pass handles at most this many input triangles
+#define MAX_PRIMITIVES_PER_PASS (64 * 1024)
+
+#define VERTEX_TRANSFORM_MAX_LEFTOVERS (MAX_PRIMITIVES_PER_PASS / THREAD_GROUP_SIZE_VTRANSFORM + 1)
+
 #define ROUND_UP_DIV_INT(x, y) (((x) + (y)-1) / (y))
 
 // micro tile definition
@@ -79,6 +90,15 @@ typedef struct RasterContext
 #endif
 } RasterContext;
 
+typedef struct DrawCallState
+{
+    PS              PixelShader;
+    TextureView     Texture;
+    TextureFilter   Filter;
+    DrawMode        DrawMode;
+    bool            DepthWriteEnabled;
+} DrawCallState;
+
 typedef struct ScreenTile
 {
     int* BinnedTriangles;
@@ -111,9 +131,22 @@ typedef struct PJD_ALIGN(64) ExportTriangle
 {
     TriSetup         Setup;     //  64 byte
     ExportAttributes Vertex[3]; // 120 byte (+8 padding)
+    uint32_t         DrawIndex;
 } ExportTriangle;
 
 static_assert(sizeof(ExportTriangle) == 192, "ExportTriangle size changed");
+
+typedef struct VertexTransformSpillover
+{
+    struct Entry
+    {
+        const uint32_t* Indices;
+        int             NumPrimitives;
+    };
+
+    AtomicInt Count;
+    Entry     Entries[VERTEX_TRANSFORM_MAX_LEFTOVERS];
+} VertexTransformSpillover;
 
 typedef struct VertexTransformCommand
 {
@@ -121,6 +154,8 @@ typedef struct VertexTransformCommand
     const uint32_t*     Indices;
     const InputElementDescriptor* Elements;
     int                 NumInputElements;
+    uint32_t            DrawIndex;
+    VertexTransformSpillover* Spillover;
     mat4                ProjectionMatrix;
 } VertexTransformCommand;
 
@@ -153,6 +188,10 @@ extern ScreenTile            TileBins[MAX_TILES];
 extern ScreenTile            MacroTileBins[MAX_MACRO_TILES];
 extern vec2i                 TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
 extern int                   CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
+extern int*                  MacroTileSortScratch;
+extern DrawCallState         DrawStates[MAX_DRAWS_PER_FLUSH];
+
+extern PJD_THREAD_LOCAL const DrawCallState* CurrentDrawState;
 
 static PJD_INLINE int Edge(int x0, int y0, int x1, int y1, int x, int y)
 {
@@ -237,7 +276,7 @@ void WriteFramebufferDirect(int offset, rgba8 color);
 rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel);
 
 void RunVertexTransform(bool parallelize, int numPrimitives, VertexTransformCommand* command);
-void RunTriangleBinning(bool parallelize, const struct Range* range);
+bool RunTriangleBinning(bool parallelize, const struct Range* range);
 void RunRasterizeTriangles(bool parallelize, const struct Range* range);
 
 #if DEBUG_TILE_CLASSIFICATION

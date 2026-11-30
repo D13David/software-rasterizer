@@ -15,8 +15,17 @@ ThreadPoolHandle    ThreadPool;
 vec2i               TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
 int                 CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
 
+int*                MacroTileSortScratch;
+DrawCallState       DrawStates[MAX_DRAWS_PER_FLUSH];
+PJD_THREAD_LOCAL const DrawCallState* CurrentDrawState;
+
 static uint32_t*    ColorBuffer[2];
 static int          Frame;
+
+static uint32_t     NumPendingDraws;
+static bool         PendingParallel;
+static bool         PendingWireframe;
+static bool         FlushInProgress;
 
 static BOOL SetLargePagePrivilege()
 {
@@ -85,8 +94,7 @@ void RasterizerInitialize(const RasterizerDesc& init)
 
     assert(Ctx.Out.Width * SUBPIXEL_SCALE <= INT16_MAX && Ctx.Out.Height * SUBPIXEL_SCALE <= INT16_MAX);
 
-    size_t regionSize = THREAD_GROUP_SIZE_VTRANSFORM * sizeof(ExportTriangle) * 5; // upper bound for clipped triangles per region
-    size_t maxRegions = (EXPORT_BUFFER_SIZE + regionSize - 1) / regionSize;
+    size_t maxRegions = EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8);
     ExportBuffer = ExportBufferCreate(EXPORT_BUFFER_SIZE, maxRegions);
 
     Frame = 0;
@@ -117,17 +125,26 @@ void RasterizerInitialize(const RasterizerDesc& init)
         TileBins[i].NumTriangles = 0;
     }
 
-    tileBinningBuffer = (int*)VirtualAlloc(NULL, MAX_MACRO_TILES * MAX_TRIS_PER_TILE * sizeof(int), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    tileBinningBuffer = (int*)VirtualAlloc(NULL, MAX_MACRO_TILES * MAX_TRIS_PER_MACRO_TILE * sizeof(int), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     for (int i = 0; i < MAX_MACRO_TILES; ++i) {
-        MacroTileBins[i].BinnedTriangles = &tileBinningBuffer[i * MAX_TRIS_PER_TILE];
+        MacroTileBins[i].BinnedTriangles = &tileBinningBuffer[i * MAX_TRIS_PER_MACRO_TILE];
         MacroTileBins[i].NumTriangles = 0;
     }
+
+    MacroTileSortScratch = (int*)VirtualAlloc(NULL, MAX_MACRO_TILES * MAX_TRIS_PER_MACRO_TILE * sizeof(int), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    assert(MacroTileSortScratch != NULL);
+
+    NumPendingDraws = 0;
+    PendingParallel = false;
+    PendingWireframe = false;
+    FlushInProgress = false;
 }
 
 void RasterizerDestroy()
 {
     VirtualFree(TileBins[0].BinnedTriangles, 0, MEM_RELEASE);
     VirtualFree(MacroTileBins[0].BinnedTriangles, 0, MEM_RELEASE);
+    VirtualFree(MacroTileSortScratch, 0, MEM_RELEASE);
     ThreadPoolDestroy(ThreadPool, ShutdownMode::IMMEDIATE);
 }
 
@@ -172,6 +189,8 @@ void GetViewport(uint32_t* width, uint32_t* height)
 
 void Clear(rgba8 color)
 {
+    FlushDraws();
+
     PROFILE_AUTO("Frame Buffer Clear");
 
     int bufferSize = PJD_FB_WIDTH * PJD_FB_HEIGHT;
@@ -215,11 +234,13 @@ void DrawPixelToScreen(int x, int y, rgba8 color)
 
 rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel)
 {
-    TextureView texture = Ctx.Texture;
+    const DrawCallState* state = CurrentDrawState;
+    assert(state != NULL);
+    const TextureView& texture = state->Texture;
 
     assert(texture.Data != NULL);
 
-    if (Ctx.Filter == Unreal)
+    if (state->Filter == Unreal)
     {
         static constexpr float shift[2][4] =
         { 
@@ -253,7 +274,7 @@ static void RunDrawTrianglesWireframe(const Range* range, rgba8 color)
     for (int i = 0; i < numTriangles; ++i)
     {
         const ExportTriangle* triangle = &triangles[i];
-        if (!IsExportedTriangle(triangle)) {
+        if (!IsExportedTriangle(triangle) || DrawStates[triangle->DrawIndex].DrawMode != Wireframe) {
             continue;
         }
 
@@ -266,39 +287,132 @@ static void RunDrawTrianglesWireframe(const Range* range, rgba8 color)
     }
 }
 
+static void BinAndRasterize(bool parallel, const Range& range)
+{
+    if (RunTriangleBinning(parallel, &range))
+    {
+        RunRasterizeTriangles(parallel, &range);
+        return;
+    }
+
+    size_t numTriangles = range.Size / sizeof(ExportTriangle);
+    assert(numTriangles > 1);
+
+    size_t half = numTriangles / 2;
+    Range first = {
+        range.Ptr, half * sizeof(ExportTriangle)
+    };
+    BinAndRasterize(parallel, first);
+
+    Range second = {
+        first.Ptr + first.Size,
+        (numTriangles - half) * sizeof(ExportTriangle)
+    };
+    BinAndRasterize(parallel, second);
+}
+
+static void FlushDrawsInternal(bool resetExportBuffer)
+{
+    if (FlushInProgress) {
+        return;
+    }
+
+    if (NumPendingDraws > 0)
+    {
+        FlushInProgress = true;
+
+        for (Range range = ExportBufferReadPublished(ExportBuffer); range.Ptr != NULL; range = ExportBufferReadPublished(ExportBuffer))
+        {
+            BinAndRasterize(PendingParallel, range);
+
+            if (PendingWireframe)
+            {
+                RasterMode2D(false);
+                RunDrawTrianglesWireframe(&range, COLOR(0.1, 0.1, 0.1));
+                RasterMode2D(true);
+            }
+        }
+
+        NumPendingDraws = 0;
+        PendingParallel = false;
+        PendingWireframe = false;
+        FlushInProgress = false;
+    }
+
+    if (resetExportBuffer) {
+        ExportBufferReset(ExportBuffer, true);
+    }
+}
+
+void FlushDraws()
+{
+    FlushDrawsInternal(true);
+}
+
+static uint32_t RecordDrawState(bool parallel)
+{
+    if (NumPendingDraws == MAX_DRAWS_PER_FLUSH) {
+        FlushDraws();
+    }
+
+    uint32_t drawIndex = NumPendingDraws++;
+
+    DrawCallState* state = &DrawStates[drawIndex];
+    state->PixelShader = Ctx.PixelShader;
+    state->Texture     = Ctx.Texture;
+    state->Filter      = Ctx.Filter;
+    state->DrawMode    = Ctx.DrawMode;
+    state->DepthWriteEnabled = Ctx.DepthWriteEnabled;
+
+    PendingParallel |= parallel;
+    PendingWireframe |= (Ctx.DrawMode == Wireframe);
+
+    return drawIndex;
+}
+
 void DrawTriangleList(const void* data, const uint32_t* indices, const InputElementDescriptor* elements, int numInputElements, int numPrimitives, mat4 ProjectionMatrix, bool parallel)
 {
+    if (numPrimitives <= 0) {
+        return;
+    }
+
+    VertexTransformSpillover spilloverBuffer;
+
     VertexTransformCommand command = {
         .Data = data,
         .Indices = indices,
         .Elements = elements,
-        .NumInputElements = numInputElements
+        .NumInputElements = numInputElements,
+        .DrawIndex = RecordDrawState(parallel),
+        .Spillover = &spilloverBuffer
     };
 
     CopyMatrix(ProjectionMatrix, command.ProjectionMatrix);
 
-    RunVertexTransform(parallel, numPrimitives, &command);
-
-    while (true)
+    for (int first = 0; first < numPrimitives; first += MAX_PRIMITIVES_PER_PASS)
     {
-        Range range = ExportBufferReadPublished(ExportBuffer);
-        if (range.Ptr == NULL) {
-            break;
-        }
+        command.Indices = indices + (size_t)first * 3;
+        spilloverBuffer.Count = 0;
 
-        
-        RunTriangleBinning(parallel, &range);
-        RunRasterizeTriangles(parallel, &range);
+        RunVertexTransform(parallel, min(numPrimitives - first, MAX_PRIMITIVES_PER_PASS), &command);
 
-        if (Ctx.DrawMode == Wireframe)
+        while (spilloverBuffer.Count > 0)
         {
-            RasterMode2D(false);
-            RunDrawTrianglesWireframe(&range, COLOR(0.1, 0.1, 0.1));
-            RasterMode2D(true);
+            int numEntries = spilloverBuffer.Count;
+            VertexTransformSpillover::Entry entries[VERTEX_TRANSFORM_MAX_LEFTOVERS];
+            memcpy(entries, spilloverBuffer.Entries, numEntries * sizeof(entries[0]));
+            spilloverBuffer.Count = 0;
+
+            FlushDraws();
+            command.DrawIndex = RecordDrawState(parallel);
+
+            for (int i = 0; i < numEntries; ++i)
+            {
+                command.Indices = entries[i].Indices;
+                RunVertexTransform(parallel, entries[i].NumPrimitives, &command);
+            }
         }
     }
-
-    ExportBufferReset(ExportBuffer, false);
 }
 
 static void ResolveTiledFrameBuffer(size_t id, int startTile, int endTile, void* context)
@@ -339,6 +453,8 @@ static void ResolveTiledFrameBuffer(size_t id, int startTile, int endTile, void*
 
 void ResolveFrameBuffer()
 {
+    FlushDrawsInternal(false);
+
     PROFILE_AUTO("Resolve");
 
 #if DEBUG_TILE_CLASSIFICATION
