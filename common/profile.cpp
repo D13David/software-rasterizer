@@ -1,8 +1,9 @@
 #if PJD_PROFILING_ENABLED
 
-#include "profile.h"
-#include "common.h"
+#include "common/profile.h"
+#include "common/common.h"
 #include "renderer/raster.h"
+#include "renderer/raster2d.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -121,7 +122,7 @@ void ProfilerReset()
 }
 
 
-void DrawProfilerStats(int posX, int posY, int width)
+void ProfilerDrawStats(int posX, int posY, int width)
 {
     const float maxFrameBudgetMs = 1000.0f / 30.0f;
     int offsetY = posY - 16;

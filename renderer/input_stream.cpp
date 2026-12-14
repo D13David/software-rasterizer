@@ -1,4 +1,4 @@
-#include "input_stream.h"
+#include "renderer/input_stream.h"
 
 static int FormatToSize(InputElementFormat format)
 {

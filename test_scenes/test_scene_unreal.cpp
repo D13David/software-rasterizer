@@ -33,7 +33,7 @@ bool SceneInitialize()
         };
         for (numMeshes = 0; loadInfos[numMeshes].name; ++numMeshes) {
             if (LoadMeshFromArchive(archive, loadInfos[numMeshes].name, &Gmesh[numMeshes])) {
-                Gmesh[numMeshes]->Surfaces[0].Texture = LoadTexture(loadInfos[numMeshes].skin);
+                Gmesh[numMeshes]->Surfaces[0].Texture = TextureLoadFromFile(loadInfos[numMeshes].skin);
             }
         }
         CloseArchive(archive);
@@ -49,7 +49,7 @@ bool SceneInitialize()
 void SceneDestroy()
 {
     for (int i = 0; i < numMeshes; ++i) {
-        MeshFree(Gmesh[i]);
+        MeshDestroy(Gmesh[i]);
     }
 }
 
@@ -59,7 +59,7 @@ static void DrawMesh(Mesh* mesh, float tx, float ty, float tz)
 
     // object transform
     mat4 ObjectTransform;
-    CreateMatrixTransform(tx, ty, tz, ObjectTransform);
+    Matrix4CreateMatrixTransform(tx, ty, tz, ObjectTransform);
 
     static float angle = 180;
     angle += 10 * DeltaTime;
@@ -69,7 +69,7 @@ static void DrawMesh(Mesh* mesh, float tx, float ty, float tz)
     CreateMatrixRotateX(DEG2RAD(-20.0f), ObjectRotateX);*/
 
     mat4 ObjectRotateY;
-    CreateMatrixRotateY(DEG2RAD(angle), ObjectRotateY);
+    Matrix4CreateMatrixRotateY(DEG2RAD(angle), ObjectRotateY);
 
     mat4 WorldMat;
     //MatrixMultiply(ObjectRotateX, ObjectRotateY, WorldMat);
@@ -77,7 +77,7 @@ static void DrawMesh(Mesh* mesh, float tx, float ty, float tz)
 
     //// projection
     mat4 ProjectionMat;
-    CreateMatrixPerspectiveFovLH(60.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 0.1f, 2000.0f, ProjectionMat);
+    Matrix4CreateMatrixPerspectiveFovLH(60.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 0.1f, 2000.0f, ProjectionMat);
 
     // world view projection
     mat4 WorldViewProj;
@@ -102,7 +102,7 @@ static void DrawMesh(Mesh* mesh, float tx, float ty, float tz)
 
         if (WireFrameOverlay)
         {
-            SetDrawMode(DrawMode::Wireframe);
+            SetDrawMode(DrawMode::WIREFRAME);
 
             DrawTriangleList
             (
@@ -115,7 +115,7 @@ static void DrawMesh(Mesh* mesh, float tx, float ty, float tz)
                 true
             );
 
-            SetDrawMode(DrawMode::Solid);
+            SetDrawMode(DrawMode::SOLID);
         }
     }
 }
@@ -130,19 +130,19 @@ void SceneRenderFrame()
 
         for (int i = 0; i < numMeshes; ++i)
         {
-            auto anim = FindAnimSequence(Gmesh[i], "Walk");
+            auto anim = MeshFindAnimSequence(Gmesh[i], "Walk");
             if (!anim) {
-                anim = FindAnimSequence(Gmesh[i], "Float");
+                anim = MeshFindAnimSequence(Gmesh[i], "Float");
             }
-            UpdateFrame(Gmesh[i], anim, frame);
+            MeshUpdateFrame(Gmesh[i], anim, frame);
         }
     }
 
     Clear(RGB(0, 0, 0));
 
-    SetTextureFilter(TextureFilter::Unreal);
+    SetTextureFilter(TextureFilter::UNREAL);
 
-    SetDrawMode(DrawMode::Solid);
+    SetDrawMode(DrawMode::SOLID);
     for (int i = 0; i < numMeshes; ++i) {
         DrawMesh(Gmesh[i], (i - numMeshes / 2) * 250, 0, 400);
     }

@@ -1,5 +1,6 @@
-#include "fps_meter.h"
-#include "raster.h"
+#include "renderer/fps_meter.h"
+#include "renderer/raster.h"
+#include "renderer/raster2d.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -19,7 +20,7 @@ struct FpsMeterContext
 
 FpsMeterContext context;
 
-void FPSMeterInitialize()
+void FpsMeterInitialize()
 {
     context.time = GetTickCount();
     context.frames = 0;
@@ -27,7 +28,7 @@ void FPSMeterInitialize()
     context.size = MAX_HISTORY_ITEMS;
 }
 
-void FPSMeterUpdate()
+void FpsMeterUpdate()
 {
     context.frames++;
 
@@ -44,7 +45,7 @@ void FPSMeterUpdate()
     }
 }
 
-void FPSMeterDraw(int x, int y, int width, int height)
+void FpsMeterDraw(int x, int y, int width, int height)
 {
     int offsetY = y + height;
 

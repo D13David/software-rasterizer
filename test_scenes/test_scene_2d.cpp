@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "common/profile.h"
 #include "renderer/raster.h"
+#include "renderer/raster2d.h"
 #include "external/thirteen.h"
 
 #if PJD_ACTIVE_SCENE == TEST_SCENE_2D
@@ -35,7 +36,7 @@ static rgba8 RandColor()
 
 static FillStyle RandFillStyle()
 {
-    return (FillStyle)RandomRange(EMPTY_FILL, CLOSE_DOT_FILL + 1);
+    return (FillStyle)RandomRange((int)FillStyle::EMPTY_FILL, ((int)FillStyle::CLOSE_DOT_FILL) - 1);
 }
 
 bool SceneInitialize()
@@ -89,7 +90,7 @@ static bool RandBarPlay()
     int x = RandomRange(0, PJD_FB_WIDTH - 1);
     int y = RandomRange(0, PJD_FB_WIDTH - 1);
     DrawRectangle(x, y, RandomRange(0, PJD_FB_WIDTH - 1) - x, RandomRange(0, PJD_FB_HEIGHT - 1) - y, 
-        color, (FillStyle)RandomRange(EMPTY_FILL, CLOSE_DOT_FILL+1));
+        color, RandFillStyle());
     return true;
 }
 

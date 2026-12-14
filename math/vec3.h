@@ -1,7 +1,7 @@
-#ifndef PJD_VEC3_H
-#define PJD_VEC3_H
+#ifndef PJD_MATH_VEC3_H
+#define PJD_MATH_VEC3_H
 
-#include "mathlib_common.h"
+#include "math/mathlib_common.h"
 
 PJD_INLINE void Vec3Mul(vec3 v, float s, vec3 out)
 {
@@ -50,4 +50,4 @@ PJD_INLINE void Vec3NormalizeSelf(vec3 a)
     a[2] = a[2] * invLength;
 }
 
-#endif // PJD_VEC3_H
+#endif // PJD_MATH_VEC3_H

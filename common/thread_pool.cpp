@@ -1,5 +1,5 @@
-#include "thread_pool.h"
-#include "common.h"
+#include "common/thread_pool.h"
+#include "common/common.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -40,7 +40,7 @@ typedef struct ThreadPool
 
 static DWORD WINAPI ThreadProc(LPVOID);
 
-ThreadPoolHandle ThreadPoolInit(int numWorkers, int maxJobs)
+ThreadPoolHandle ThreadPoolCreate(int numWorkers, int maxJobs)
 {
     int threadsCreated = 0;
 

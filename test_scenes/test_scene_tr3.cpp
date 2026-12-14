@@ -2,7 +2,9 @@
 #include "common/common.h"
 #include "renderer/texture_loader.h"
 #include "renderer/raster.h"
+#include "renderer/raster2d.h"
 #include "external/thirteen.h"
+
 #include <unordered_map>
 
 // Reference https://opentomb.github.io/TRosettaStone3/trosettastone.html#level_format_tr3
@@ -179,9 +181,9 @@ const float         MoveSpeed = 4.0f;
 const float         WorldScale = 200.0f;
 
 InputElementDescriptor VertexLayout[] = {
-        { InputElementType::Position, 0,  InputElementFormat::FLOAT3, 0,  offsetof(Vertex, x) },
-        { InputElementType::Texcoord, 0,  InputElementFormat::FLOAT2, 0,  offsetof(Vertex, u) },
-        { InputElementType::Color,    0,  InputElementFormat::FLOAT3, 0,  offsetof(Vertex, r) }
+        { InputElementType::POSITION, 0,  InputElementFormat::FLOAT3, 0,  offsetof(Vertex, x) },
+        { InputElementType::TEXCOORD, 0,  InputElementFormat::FLOAT2, 0,  offsetof(Vertex, u) },
+        { InputElementType::COLOR,    0,  InputElementFormat::FLOAT3, 0,  offsetof(Vertex, r) }
 };
 const uint32_t VertexLayoutCount = sizeof(VertexLayout) / sizeof(VertexLayout[0]);
 
@@ -244,10 +246,10 @@ static void LoadTextureAtlases(FILE* fp)
 
         //WriteToTgaFile(Format("atlas%d.tga", i), 256, 256, (uint8_t*)&buffer[0]);
 
-        TexturePage[i] = LoadTextureFromMemory(buffer, 256, 256, true);
+        TexturePage[i] = TextureCreateFromMemory(buffer, 256, 256, true);
     }
 
-    TexturePage[MAX_TEXTURE_PAGES] = LoadColorTexture(RGBA(255, 255, 255, 255));
+    TexturePage[MAX_TEXTURE_PAGES] = TextureCreateColor(RGBA(255, 255, 255, 255));
 }
 
 static void LoadRooms(FILE* fp)
@@ -999,10 +1001,10 @@ static void RenderScene()
         FillEntityDrawInfo(mesh, &drawInfo);
 
         mat4 ObjectScale;
-        CreateMatrixScale(1, 1, 1, ObjectScale);
+        Matrix4CreateMatrixScale(1, 1, 1, ObjectScale);
 
         mat4 ObjectTranslate;
-        CreateMatrixTransform(PlayerPos[0], PlayerPos[1], PlayerPos[2], ObjectTranslate);
+        Matrix4CreateMatrixTransform(PlayerPos[0], PlayerPos[1], PlayerPos[2], ObjectTranslate);
 
         Matrix4Mul(ObjectScale, ObjectTranslate, ObjectToWorld);
         Matrix4Mul(ObjectToWorld, ViewMatrix, ObjectToView);
@@ -1023,7 +1025,7 @@ static void RenderScene()
         Tr3Room* room = &Rooms[i];
         FillRoomDrawInfo(room->Data, &drawInfo);
 
-        CreateMatrixTransform(room->x, room->y, room->z, ObjectToWorld);
+        Matrix4CreateMatrixTransform(room->x, room->y, room->z, ObjectToWorld);
         Matrix4Mul(ObjectToWorld, ViewMatrix, ObjectToView);
 
 #if RENDER_WORLD
@@ -1035,10 +1037,10 @@ static void RenderScene()
         for (int j = 0; j < room->NumMeshes; ++j)
         {
             mat4 MatObjOrient;
-            CreateMatrixRotateY((room->Meshes[j].Rotation / 0x4000) * PJD_PI_2, MatObjOrient);
+            Matrix4CreateMatrixRotateY((room->Meshes[j].Rotation / 0x4000) * PJD_PI_2, MatObjOrient);
 
             mat4 MatObjTranslate;
-            CreateMatrixTransform(room->Meshes[j].x / WorldScale, -room->Meshes[j].y / WorldScale, room->Meshes[j].z / WorldScale, MatObjTranslate);
+            Matrix4CreateMatrixTransform(room->Meshes[j].x / WorldScale, -room->Meshes[j].y / WorldScale, room->Meshes[j].z / WorldScale, MatObjTranslate);
 
             Matrix4Mul(MatObjOrient, MatObjTranslate, ObjectToWorld);
             Matrix4Mul(ObjectToWorld, ViewMatrix, ObjectToView);
@@ -1177,9 +1179,9 @@ static void HandleInput()
     vec3 target;
     Vec3Add(PlayerPos, forward, target);
 
-    CreateMatrixLookAt(PlayerPos, target, up, ViewMatrix);
+    Matrix4CreateMatrixLookAt(PlayerPos, target, up, ViewMatrix);
 
-    CreateMatrixPerspectiveFovLH(45.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 3, 300, ProjectionMatrix);
+    Matrix4CreateMatrixPerspectiveFovLH(45.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 3, 300, ProjectionMatrix);
 }
 
 void SceneRenderFrame()

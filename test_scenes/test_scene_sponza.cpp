@@ -45,11 +45,11 @@ void aces_filmic(float* color)
     }
 }
 
-static rgba8 ShadePixel(float mipLevel, const Interpolants* interp)
+static rgba8 ShadePixel(float mipLevel, const Interpolants* interp, bool* discard)
 {
     color4 texColor;
 
-    ConvertRGBA8(SampleTextureLod(interp->px, interp->py, interp->u, interp->v, mipLevel), texColor);
+    Color4FromRGBA8(SampleTextureLod(interp->px, interp->py, interp->u, interp->v, mipLevel), texColor);
 
     vec3 normal{ interp->nx, interp->ny, interp->nz };
 
@@ -60,7 +60,7 @@ static rgba8 ShadePixel(float mipLevel, const Interpolants* interp)
 
     aces_filmic(litColor);
 
-    return ConvertColor4(litColor);
+    return RGBA8FromColor4(litColor);
 }
 
 bool SceneInitialize()
@@ -119,9 +119,9 @@ bool SceneInitialize()
     for (int i = 0; i < mesh->material_count; ++i)
     {
         SubMesh& sub = submeshes[i];
-        sub.texture = LoadTexture(mesh->textures[mesh->materials[i].map_Kd].path);
+        sub.texture = TextureLoadFromFile(mesh->textures[mesh->materials[i].map_Kd].path);
         if (sub.texture.Data == NULL) {
-            sub.texture = LoadCheckerboardTexture();
+            sub.texture = TextureCreateCheckerboard();
         }
     }
 
@@ -220,14 +220,14 @@ static void HandleInput()
     Vec3Add(PlayerPos, forward, target);
 
     mat4 ViewMatrix;
-    CreateMatrixLookAt(PlayerPos, target, up, ViewMatrix);
+    Matrix4CreateMatrixLookAt(PlayerPos, target, up, ViewMatrix);
 
     mat4 WorldView;
     //Matrix4Mul(WorldMatrix, ViewMatrix, WorldView);
-    CopyMatrix(ViewMatrix, WorldView);
+    Matrix4Copy(ViewMatrix, WorldView);
 
     mat4 ProjectionMatrix;
-    CreateMatrixPerspectiveFovLH(60.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 10, 3000.0f, ProjectionMatrix);
+    Matrix4CreateMatrixPerspectiveFovLH(60.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 10, 3000.0f, ProjectionMatrix);
 
     Matrix4Mul(WorldView, ProjectionMatrix, WorldViewProj);
 }
@@ -255,14 +255,14 @@ void SceneRenderFrame()
 
     Clear(RGB(0, 0, 0));
 
-    SetTextureFilter(TextureFilter::Unreal);
-    SetDrawMode(DrawMode::Solid);
+    SetTextureFilter(TextureFilter::UNREAL);
+    SetDrawMode(DrawMode::SOLID);
     SetPixelShader(ShadePixel);
 
     InputElementDescriptor VertexLayout[] = {
-        { InputElementType::Position, 0,  InputElementFormat::FLOAT3, 0, offsetof(Vertex, pos) },
-        { InputElementType::Texcoord, 0,  InputElementFormat::FLOAT2, 0, offsetof(Vertex, uv) },
-        { InputElementType::Normal,   0,  InputElementFormat::FLOAT3, 0, offsetof(Vertex, normal) },
+        { InputElementType::POSITION, 0,  InputElementFormat::FLOAT3, 0, offsetof(Vertex, pos) },
+        { InputElementType::TEXCOORD, 0,  InputElementFormat::FLOAT2, 0, offsetof(Vertex, uv) },
+        { InputElementType::NORMAL,   0,  InputElementFormat::FLOAT3, 0, offsetof(Vertex, normal) },
     };
     uint32_t VertexLayoutCount = sizeof(VertexLayout) / sizeof(VertexLayout[0]);
 

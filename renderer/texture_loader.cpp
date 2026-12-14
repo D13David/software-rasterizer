@@ -10,7 +10,7 @@ TextureView GCheckerBoardTexture;
 
 #pragma pack(push, 1)
 
-typedef struct TargaHeader {
+struct TargaHeader {
     uint8_t     idlength;
     uint8_t     colourmaptype;
     uint8_t     datatypecode;
@@ -23,7 +23,7 @@ typedef struct TargaHeader {
     int16_t     height;
     uint8_t     bitsperpixel;
     uint8_t     imagedescriptor;
-} TargaHeader;
+};
 
 #pragma pack(pop)
 
@@ -114,7 +114,7 @@ cleanup:
     return result;
 }
 
-void WriteToTgaFile(const char* filename, uint32_t width, uint32_t height, uint8_t* dataRGRA, uint8_t dataChannels /*= 4*/, uint8_t fileChannels /*= 3*/)
+void ImageWriteTga(const char* filename, uint32_t width, uint32_t height, uint8_t* dataRGRA, uint8_t dataChannels /*= 4*/, uint8_t fileChannels /*= 3*/)
 {
     FILE* fp = NULL;
     fopen_s(&fp, filename, "wb");
@@ -247,7 +247,7 @@ static bool GenerateCheckerboardTexture(TextureView* texture, int width, int hei
     return true;
 }
 
-TextureView LoadCheckerboardTexture()
+TextureView TextureCreateCheckerboard()
 {
     // TODO: memory is never freed
 
@@ -257,7 +257,7 @@ TextureView LoadCheckerboardTexture()
     return GCheckerBoardTexture;
 }
 
-TextureView LoadColorTexture(rgba8 color)
+TextureView TextureCreateColor(rgba8 color)
 {
     TextureView result = {
         .Width = 32,
@@ -280,7 +280,7 @@ TextureView LoadColorTexture(rgba8 color)
     return result;
 }
 
-TextureView LoadTextureFromMemory(void* buffer, int width, int height, bool generateMips)
+TextureView TextureCreateFromMemory(void* buffer, int width, int height, bool generateMips)
 {
     TextureView result = {
         .Width = width,
@@ -292,7 +292,7 @@ TextureView LoadTextureFromMemory(void* buffer, int width, int height, bool gene
     return result;
 }
 
-TextureView LoadTexture(const char* path)
+TextureView TextureLoadFromFile(const char* path)
 {
     // TODO: add some proper resource management here
 
@@ -303,14 +303,14 @@ TextureView LoadTexture(const char* path)
         return GNullTexture;
     }
 
-    TextureView result = LoadTextureFromMemory(loadingBuffer, width, height);
+    TextureView result = TextureCreateFromMemory(loadingBuffer, width, height);
 
     free(loadingBuffer);
 
     return result;
 }
 
-void FreeTexture(TextureView texture)
+void TextureDestroy(TextureView texture)
 {
     // TODO: add some proper resource management here
 }

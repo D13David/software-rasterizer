@@ -1,28 +1,24 @@
-#ifndef PJD_MESH_H
-#define PJD_MESH_H
+#ifndef PJD_RENDERER_MESH_H
+#define PJD_RENDERER_MESH_H
 
-#include "raster_types.h"
+#include "renderer/raster_types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-typedef struct Surface
+struct Surface
 {
     uint32_t*   IndexBuffer;
     uint16_t    NumPrimitives;
     TextureView Texture;
-} Surface;
+};
 
-typedef struct MeshAnimSeq
+struct MeshAnimSeq
 {
     char        Name[16];
     uint32_t    StartFrame;
     uint32_t    NumFrames;
     float       Rate;
-} MeshAnimSeq;
+};
 
-typedef struct Mesh 
+struct Mesh 
 {
     void*        VertexBuffer;
     uint32_t     NumVertices;
@@ -37,16 +33,12 @@ typedef struct Mesh
 
     uint32_t     NumVertsPerFrame;
     void*        FrameCache;
-} Mesh;
+};
 
 Mesh* MeshCreate(uint8_t vertexSize, uint32_t numVertices, uint32_t numSurfaces);
-void MeshFree(Mesh* mesh);
-const MeshAnimSeq* FindAnimSequence(Mesh* mesh, const char* name);
-void UpdateFrame(Mesh* mesh, const MeshAnimSeq* anim, float frame);
-void UpdateFrameBlendAnims(Mesh* mesh, const MeshAnimSeq* anim1, const MeshAnimSeq* anim2, int frame1, int frame2, float blendFactor);
+void MeshDestroy(Mesh* mesh);
+const MeshAnimSeq* MeshFindAnimSequence(Mesh* mesh, const char* name);
+void MeshUpdateFrame(Mesh* mesh, const MeshAnimSeq* anim, float frame);
+void MeshUpdateFrameBlendAnims(Mesh* mesh, const MeshAnimSeq* anim1, const MeshAnimSeq* anim2, int frame1, int frame2, float blendFactor);
 
-#ifdef __cplusplus
-}
-#endif
-
-#endif // PJD_MESH_H
+#endif // PJD_RENDERER_MESH_H

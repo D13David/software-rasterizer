@@ -1,5 +1,7 @@
-#ifndef PJD_RASTER_INTERNAL_H
-#define PJD_RASTER_INTERNAL_H
+#ifndef PJD_RENDERER_RASTER_INTERNAL_H
+#define PJD_RENDERER_RASTER_INTERNAL_H
+
+#include "renderer/raster_debug.h"
 
 #include <atomic>
 
@@ -72,7 +74,7 @@ using AtomicInt = std::atomic<int>;
 #define THREAD_GROUP_SIZE_VTRANSFORM  128
 #define THREAD_GROUP_SIZE_RASTERIZE    16
 
-typedef struct RasterContext
+struct RasterContext
 {
     struct {
         int         Width;
@@ -88,24 +90,24 @@ typedef struct RasterContext
 #if PJD_DEBUG_VIEW_ENABLED
     DebugMode       DebugMode;
 #endif
-} RasterContext;
+};
 
-typedef struct DrawCallState
+struct DrawCallState
 {
     PS              PixelShader;
     TextureView     Texture;
     TextureFilter   Filter;
     DrawMode        DrawMode;
     bool            DepthWriteEnabled;
-} DrawCallState;
+};
 
-typedef struct ScreenTile
+struct ScreenTile
 {
     int* BinnedTriangles;
     PJD_ALIGN(64) AtomicInt NumTriangles;
-} ScreenTile;
+};
 
-typedef struct PJD_ALIGN(64) TriSetup
+struct PJD_ALIGN(64) TriSetup
 {
     int     Edges[3][3];            // {A, B, C} per edge                           36 byte
     int8_t  Bias[3];                // edge bias per edge (0, -1)                    3 byte
@@ -113,11 +115,11 @@ typedef struct PJD_ALIGN(64) TriSetup
     float   InvArea;                // 1 / (2 * signed area), 0 mark a hole          4 byte
     int16_t MinX, MinY, MaxX, MaxY; // quad-aligned screen bounds                    8 byte
     int16_t X[3], Y[3];             // snapped vertex position, 28.4 fixed-point    12 byte
-} TriSetup;
+};
 
 static_assert(sizeof(TriSetup), "TriSetup needs to stay within one cache-line");
 
-typedef struct ExportAttributes
+struct ExportAttributes
 {
     float Z;                   // z / w     4 byte
     float InvW;                // 1 / w     4 byte
@@ -125,18 +127,18 @@ typedef struct ExportAttributes
     float VOverW;              // v / w     4 byte
     vec3  Color;               // rgbX     12 byte
     vec3  Normal;              // xyzX     12 byte
-} ExportAttributes;
+};
 
-typedef struct PJD_ALIGN(64) ExportTriangle
+struct PJD_ALIGN(64) ExportTriangle
 {
     TriSetup         Setup;     //  64 byte
     ExportAttributes Vertex[3]; // 120 byte (+8 padding)
     uint32_t         DrawIndex;
-} ExportTriangle;
+};
 
 static_assert(sizeof(ExportTriangle) == 192, "ExportTriangle size changed");
 
-typedef struct VertexTransformSpillover
+struct VertexTransformSpillover
 {
     struct Entry
     {
@@ -146,9 +148,9 @@ typedef struct VertexTransformSpillover
 
     AtomicInt Count;
     Entry     Entries[VERTEX_TRANSFORM_MAX_LEFTOVERS];
-} VertexTransformSpillover;
+};
 
-typedef struct VertexTransformCommand
+struct VertexTransformCommand
 {
     const void*         Data;
     const uint32_t*     Indices;
@@ -157,10 +159,10 @@ typedef struct VertexTransformCommand
     uint32_t            DrawIndex;
     VertexTransformSpillover* Spillover;
     mat4                ProjectionMatrix;
-} VertexTransformCommand;
+};
 
 #if PJD_DEBUG_VIEW_ENABLED
-typedef struct DebugParams
+struct DebugParams
 {
     float dudx;
     float dudy;
@@ -288,4 +290,4 @@ static rgba8 ShadePixelDefault(float mipLevel, const Interpolants* interp, bool*
     return SampleTextureLod(interp->px, interp->py, interp->u, interp->v, mipLevel);
 }
 
-#endif // PJD_RASTER_INTERNAL_H
+#endif // PJD_RENDERER_RASTER_INTERNAL_H

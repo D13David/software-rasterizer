@@ -1,11 +1,11 @@
-#ifndef PJD_MESH_LOADER_H
-#define PJD_MESH_LOADER_H
+#ifndef PJD_RENDERER_MESH_LOADER_H
+#define PJD_RENDERER_MESH_LOADER_H
 
-#include "raster.h"
-#include "mesh.h"
+#include "renderer/raster.h"
+#include "renderer/mesh.h"
 
-int GenerateMeshTriangle(Mesh** mesh);
-int GenerateMeshQuad(Mesh** outputMesh, float width, float height);
-int LoadMeshFromFile(const char* filename, Mesh** outputMesh);
+int MeshGenerateTriangle(Mesh** mesh);
+int MeshGenerateQuad(Mesh** outputMesh, float width, float height);
+int MeshLoadFromFile(const char* filename, Mesh** outputMesh);
 
-#endif // PJD_MESH_LOADER_H
+#endif // PJD_RENDERER_MESH_LOADER_H

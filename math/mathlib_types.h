@@ -1,5 +1,5 @@
-#ifndef PJD_MATHLIB_TYPES_H
-#define PJD_MATHLIB_TYPES_H
+#ifndef PJD_MATH_MATHLIB_TYPES_H
+#define PJD_MATH_MATHLIB_TYPES_H
 
 #include "common/common.h"
 
@@ -16,4 +16,4 @@ typedef PJD_ALIGN(16) vec4  mat4[4];
 typedef uint32_t            rgba8;
 typedef float               color4[4];
 
-#endif // PJD_MATHLIB_TYPES_H
+#endif // PJD_MATH_MATHLIB_TYPES_H

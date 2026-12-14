@@ -1,5 +1,5 @@
-#include "mesh.h"
-#include "raster.h"
+#include "renderer/mesh.h"
+#include "renderer/raster.h"
 
 Mesh* MeshCreate(uint8_t vertexSize, uint32_t numVertices, uint32_t numSurfaces)
 {
@@ -22,7 +22,7 @@ Mesh* MeshCreate(uint8_t vertexSize, uint32_t numVertices, uint32_t numSurfaces)
     return mesh;
 }
 
-void MeshFree(Mesh* mesh)
+void MeshDestroy(Mesh* mesh)
 {
     if (mesh == NULL) {
         return;
@@ -41,7 +41,7 @@ void MeshFree(Mesh* mesh)
     free(mesh);
 }
 
-const MeshAnimSeq* FindAnimSequence(Mesh* mesh, const char* name)
+const MeshAnimSeq* MeshFindAnimSequence(Mesh* mesh, const char* name)
 {
     for (int i = 0; i < mesh->NumAnimSeqs; ++i)
     {
@@ -86,7 +86,7 @@ static void UpdateFramesExplicite(Mesh* mesh, int frameOffset1, int frameOffset2
     }
 }
 
-void UpdateFrame(Mesh* mesh, const MeshAnimSeq* anim, float frame)
+void MeshUpdateFrame(Mesh* mesh, const MeshAnimSeq* anim, float frame)
 {
     int firstFrame = (int)frame;
     int offset1 = (anim->StartFrame + ((firstFrame + 0) % anim->NumFrames)) * mesh->NumVertsPerFrame;
@@ -94,7 +94,7 @@ void UpdateFrame(Mesh* mesh, const MeshAnimSeq* anim, float frame)
     UpdateFramesExplicite(mesh, offset1, offset2, frame - firstFrame);
 }
 
-void UpdateFrameBlendAnims(Mesh* mesh, const MeshAnimSeq* anim1, const MeshAnimSeq* anim2, int frame1, int frame2, float blendFactor)
+void MeshUpdateFrameBlendAnims(Mesh* mesh, const MeshAnimSeq* anim1, const MeshAnimSeq* anim2, int frame1, int frame2, float blendFactor)
 {
     int offset1 = (anim1->StartFrame + (frame1 % anim1->NumFrames)) * mesh->NumVertsPerFrame;
     int offset2 = (anim2->StartFrame + (frame2 % anim2->NumFrames)) * mesh->NumVertsPerFrame;

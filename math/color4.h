@@ -1,7 +1,7 @@
-#ifndef PJD_COLOR4_H
-#define PJD_COLOR4_H
+#ifndef PJD_MATH_COLOR4_H
+#define PJD_MATH_COLOR4_H
 
-#include "mathlib_common.h"
+#include "math/mathlib_common.h"
 
 #define RGBA_UNPACK(c, r, g, b, a)        \
         uint8_t (b) = (c >>  0) & 0xff;   \
@@ -16,10 +16,10 @@
      ((uint32_t)(b)) )
 
 #define RGBA(r, g, b, a) RGBA_PACK(r, g, b, a)
-#define COLOR(r, g, b) ConvertColor4(r, g, b, 1)
-#define COLOR4(r, g, b, a) ConvertColor4(r, g, b, a)
+#define COLOR(r, g, b) RGBA8FromColor4(r, g, b, 1)
+#define COLOR4(r, g, b, a) RGBA8FromColor4(r, g, b, a)
 
-PJD_INLINE void ConvertRGBA8(rgba8 c, color4 out)
+PJD_INLINE void Color4FromRGBA8(rgba8 c, color4 out)
 {
     RGBA_UNPACK(c, r, g, b, a);
     const float scale = (1.0f / 255.0f);
@@ -29,12 +29,12 @@ PJD_INLINE void ConvertRGBA8(rgba8 c, color4 out)
     out[3] = a * scale;
 }
 
-PJD_INLINE rgba8 ConvertColor4(float r, float g, float b, float a)
+PJD_INLINE rgba8 RGBA8FromColor4(float r, float g, float b, float a)
 {
     return RGBA_PACK(r * 255, g * 255, b * 255, a * 255);
 }
 
-PJD_INLINE rgba8 ConvertColor4(color4 c)
+PJD_INLINE rgba8 RGBA8FromColor4(color4 c)
 {
     return RGBA_PACK(c[0] * 255, c[1] * 255, c[2] * 255, c[3] * 255);
 }
@@ -81,17 +81,17 @@ PJD_INLINE void Color4SaturateSelf(color4 c)
     c[3] = Saturate(c[3]);
 }
 
-PJD_INLINE rgba8 InvertRGBA8(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+PJD_INLINE rgba8 RGBA8Invert(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     return RGBA_PACK(255 - r, 255 - g, 255 - b, a);
 }
 
-PJD_INLINE rgba8 InvertRGBA8(rgba8 c)
+PJD_INLINE rgba8 RGBA8Invert(rgba8 c)
 {
     return c ^ 0x00FFFFFF;
 }
 
-PJD_INLINE void InvertColor4(color4 c, color4 out)
+PJD_INLINE void Color4Invert(color4 c, color4 out)
 {
     out[0] = 1.0f - c[0];
     out[1] = 1.0f - c[1];
@@ -99,7 +99,7 @@ PJD_INLINE void InvertColor4(color4 c, color4 out)
     out[3] = c[3];
 }
 
-PJD_INLINE void GrayscaleColor4(color4 c, color4 out)
+PJD_INLINE void Color4Grayscale(color4 c, color4 out)
 {
     float value = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
     out[0] = value;
@@ -108,14 +108,14 @@ PJD_INLINE void GrayscaleColor4(color4 c, color4 out)
     out[3] = c[3];
 }
 
-PJD_INLINE rgba8 GrayscaleRGBA8(rgba8 c)
+PJD_INLINE rgba8 RGBA8Grayscale(rgba8 c)
 {
     RGBA_UNPACK(c, r, g, b, a);
     uint8_t value = (77u * r + 150u * g + 28u * b) >> 8;
     return RGBA_PACK(value, value, value, a);
 }
 
-PJD_INLINE void BlendColor4(color4 a, color4 b, float t, color4 out)
+PJD_INLINE void Color4Blend(color4 a, color4 b, float t, color4 out)
 {
     out[0] = Lerp(a[0], b[0], t);
     out[1] = Lerp(a[1], b[1], t);
@@ -123,7 +123,7 @@ PJD_INLINE void BlendColor4(color4 a, color4 b, float t, color4 out)
     out[3] = Lerp(a[3], b[3], t);
 }
 
-PJD_INLINE rgba8 BlendRGBA8(rgba8 a, rgba8 b, float t)
+PJD_INLINE rgba8 RGBA8Blend(rgba8 a, rgba8 b, float t)
 {
     RGBA_UNPACK(a, r0, g0, b0, a0);
     RGBA_UNPACK(b, r1, g1, b1, a1);
@@ -137,4 +137,4 @@ PJD_INLINE rgba8 BlendRGBA8(rgba8 a, rgba8 b, float t)
     );
 }
 
-#endif // PJD_COLOR4_H
+#endif // PJD_MATH_COLOR4_H

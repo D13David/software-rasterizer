@@ -1,10 +1,11 @@
-#include "raster.h"
-#include "raster_internal.h"
-#include "texture_loader.h"
+#include "renderer/raster.h"
 #include "common/thread_pool.h"
-#include "common/export_buffer.h"
 #include "common/profile.h"
 #include "common/parallel_for.h"
+#include "renderer/raster_internal.h"
+#include "renderer/texture_loader.h"
+#include "renderer/export_buffer.h"
+#include "renderer/raster2d.h"
 
 #define EXPORT_BUFFER_SIZE (128 * 1024 * 1024)
 
@@ -76,7 +77,7 @@ void RasterizerInitialize(const RasterizerDesc& init)
     };
 
 #if PJD_DEBUG_VIEW_ENABLED
-    Ctx.DebugMode = DM_None;
+    Ctx.DebugMode = DebugMode::NONE;
 #endif
 
     Ctx.DepthWriteEnabled = true;
@@ -90,7 +91,7 @@ void RasterizerInitialize(const RasterizerDesc& init)
 #else
     int numThreads = systemInfo.dwNumberOfProcessors;
 #endif
-    ThreadPool = ThreadPoolInit(numThreads, 1024 * 32);
+    ThreadPool = ThreadPoolCreate(numThreads, 1024 * 32);
 
     assert(Ctx.Out.Width * SUBPIXEL_SCALE <= INT16_MAX && Ctx.Out.Height * SUBPIXEL_SCALE <= INT16_MAX);
 
@@ -103,12 +104,12 @@ void RasterizerInitialize(const RasterizerDesc& init)
     }
 
     for (int i = 0; i < TILE_WIDTH * TILE_HEIGHT; ++i) {
-        Decode6BitMorton(i, &TileIndexToCoord[i][0], &TileIndexToCoord[i][1]);
+        MortonDecode6Bit(i, &TileIndexToCoord[i][0], &TileIndexToCoord[i][1]);
     }
     for (int y = 0; y < TILE_HEIGHT; ++y)
     {
         for (int x = 0; x < TILE_WIDTH; ++x) {
-            CoordToTileIndex[y][x] = Encode6BitMorton(x, y);
+            CoordToTileIndex[y][x] = MortonEncode6Bit(x, y);
         }
     }
 
@@ -240,7 +241,7 @@ rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel)
 
     assert(texture.Data != NULL);
 
-    if (state->Filter == Unreal)
+    if (state->Filter == TextureFilter::UNREAL)
     {
         static constexpr float shift[2][4] =
         { 
@@ -274,7 +275,7 @@ static void RunDrawTrianglesWireframe(const Range* range, rgba8 color)
     for (int i = 0; i < numTriangles; ++i)
     {
         const ExportTriangle* triangle = &triangles[i];
-        if (!IsExportedTriangle(triangle) || DrawStates[triangle->DrawIndex].DrawMode != Wireframe) {
+        if (!IsExportedTriangle(triangle) || DrawStates[triangle->DrawIndex].DrawMode != DrawMode::WIREFRAME) {
             continue;
         }
 
@@ -365,7 +366,7 @@ static uint32_t RecordDrawState(bool parallel)
     state->DepthWriteEnabled = Ctx.DepthWriteEnabled;
 
     PendingParallel |= parallel;
-    PendingWireframe |= (Ctx.DrawMode == Wireframe);
+    PendingWireframe |= (Ctx.DrawMode == DrawMode::WIREFRAME);
 
     return drawIndex;
 }
@@ -387,7 +388,7 @@ void DrawTriangleList(const void* data, const uint32_t* indices, const InputElem
         .Spillover = &spilloverBuffer
     };
 
-    CopyMatrix(ProjectionMatrix, command.ProjectionMatrix);
+    Matrix4Copy(ProjectionMatrix, command.ProjectionMatrix);
 
     for (int first = 0; first < numPrimitives; first += MAX_PRIMITIVES_PER_PASS)
     {
@@ -433,7 +434,7 @@ static void ResolveTiledFrameBuffer(size_t id, int startTile, int endTile, void*
         for (int pos = 0; pos < PixelsPerTile; ++pos)
         {
             int x, y;
-            Decode6BitMorton(pos, &x, &y);
+            MortonDecode6Bit(pos, &x, &y);
             scratch[y * TILE_WIDTH + x] = ((TileBuffer + pos) < TileBufferEnd) ? TileBuffer[pos] : 0;
         }
 
@@ -458,13 +459,13 @@ void ResolveFrameBuffer()
     PROFILE_AUTO("Resolve");
 
 #if DEBUG_TILE_CLASSIFICATION
-    if (Ctx.DebugMode == DM_TileClassification) {
+    if (Ctx.DebugMode == DebugMode::TILE_CLASSIFICATION) {
         DebugViewTileCoverage();
     }
 #endif 
 
 #if PJD_DEBUG_VIEW_ENABLED
-    if (Ctx.DebugMode == DM_DepthBuffer)
+    if (Ctx.DebugMode == DebugMode::DEPTH_BUFFER)
     {
         // just overrid the colorbuffer so tile resolve is done automatically
         for (int i = 0; i < PJD_FB_HEIGHT * PJD_FB_WIDTH; ++i) 
@@ -503,7 +504,7 @@ void ResolveFrameBuffer()
 #endif
 
     if (ShowPerformanceMetrics) {
-        DebugDrawExportBufferBuckets(ExportBuffer, 0, 300, PJD_FB_WIDTH / 4, 50);
+        ExportBufferBucketsDebugDraw(ExportBuffer, 0, 300, PJD_FB_WIDTH / 4, 50);
     }
 
     ExportBufferReset(ExportBuffer, true);
@@ -511,5 +512,5 @@ void ResolveFrameBuffer()
 
 void SaveScreenshot(const char* filename)
 {
-    WriteToTgaFile(filename, PJD_FB_WIDTH, PJD_FB_HEIGHT, (uint8_t*)Ctx.Out.CB);
+    ImageWriteTga(filename, PJD_FB_WIDTH, PJD_FB_HEIGHT, (uint8_t*)Ctx.Out.CB);
 }

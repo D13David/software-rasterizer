@@ -1,5 +1,5 @@
-#ifndef PJD_MATHLIB_INTRINSICS_H
-#define PJD_MATHLIB_INTRINSICS_H
+#ifndef PJD_MATH_MATHLIB_INTRINSICS_H
+#define PJD_MATH_MATHLIB_INTRINSICS_H
 
 #if defined(__AVX__)
 #   include <immintrin.h>
@@ -12,4 +12,4 @@
 #   include <emmintrin.h>
 #endif
 
-#endif // PJD_MATHLIB_INTRINSICS_H
+#endif // PJD_MATH_MATHLIB_INTRINSICS_H

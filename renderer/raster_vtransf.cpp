@@ -1,18 +1,18 @@
-#include "raster.h"
-#include "raster_internal.h"
-#include "common/export_buffer.h"
-#include "render_stats.h"
+#include "renderer/raster.h"
+#include "renderer/raster_internal.h"
+#include "renderer/export_buffer.h"
+#include "renderer/render_stats.h"
 #include "common/profile.h"
 #include "common/thread_pool.h"
 #include "common/parallel_for.h"
 
-typedef struct ClipVertex
+struct ClipVertex
 {
     vec4    ClipSpacePos;
     vec2    TexCoords;
     vec3    Color;
     vec3    Normal;
-} ClipVertex;
+};
 
 ExportBufferHandle ExportBuffer;
 
@@ -32,10 +32,10 @@ static PJD_INLINE ClipVertex Clip(const ClipVertex* v0, const ClipVertex* v1, fl
 {
     ClipVertex out;
     float alpha = dot0 / (dot0 - dot1);
-    LerpVec4(v0->ClipSpacePos, v1->ClipSpacePos, alpha, out.ClipSpacePos);
-    LerpVec2(v0->TexCoords, v1->TexCoords, alpha, out.TexCoords);
-    LerpVec3(v0->Color, v1->Color, alpha, out.Color);
-    LerpVec3(v0->Normal, v1->Normal, alpha, out.Normal);
+    Vec4Lerp(v0->ClipSpacePos, v1->ClipSpacePos, alpha, out.ClipSpacePos);
+    Vec2Lerp(v0->TexCoords, v1->TexCoords, alpha, out.TexCoords);
+    Vec3Lerp(v0->Color, v1->Color, alpha, out.Color);
+    Vec3Lerp(v0->Normal, v1->Normal, alpha, out.Normal);
     return out;
 }
 
@@ -139,12 +139,12 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
     VertexTransformCommand* command = &command1;
     size_t stride = InputStreamStride(command->Elements, command->NumInputElements);
 
-    const InputElementDescriptor* inputElementPosition = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::Position);
+    const InputElementDescriptor* inputElementPosition = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::POSITION);
     assert(inputElementPosition != NULL);
 
-    const InputElementDescriptor* inputElementTexcoord = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::Texcoord);
-    const InputElementDescriptor* inputElementColor    = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::Color);
-    const InputElementDescriptor* inputElementNormal   = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::Normal);
+    const InputElementDescriptor* inputElementTexcoord = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::TEXCOORD);
+    const InputElementDescriptor* inputElementColor    = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::COLOR);
+    const InputElementDescriptor* inputElementNormal   = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::NORMAL);
 
     int index = start;
     int allocationHint = 0;

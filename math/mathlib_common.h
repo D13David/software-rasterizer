@@ -1,8 +1,8 @@
-#ifndef PJD_MATHLIB_COMMON_H
-#define PJD_MATHLIB_COMMON_H
+#ifndef PJD_MATH_MATHLIB_COMMON_H
+#define PJD_MATH_MATHLIB_COMMON_H
 
-#include "mathlib_types.h"
-#include "vec3.h"
+#include "math/mathlib_types.h"
+#include "math/vec3.h"
 
 #define PJD_PI      3.1415926535897932f
 #define PJD_PI_2    1.5707963267948966f
@@ -43,20 +43,20 @@ PJD_INLINE float Lerp(float a, float b, float t)
     return a * (1.0f - t) + b * t; 
 }
 
-PJD_INLINE void LerpVec2(const vec2 a, const vec2 b, float t, vec2 out)
+PJD_INLINE void Vec2Lerp(const vec2 a, const vec2 b, float t, vec2 out)
 {
     out[0] = Lerp(a[0], b[0], t);
     out[1] = Lerp(a[1], b[1], t);
 }
 
-PJD_INLINE void LerpVec3(const vec3 a, const vec3 b, float t, vec3 out)
+PJD_INLINE void Vec3Lerp(const vec3 a, const vec3 b, float t, vec3 out)
 {
     out[0] = Lerp(a[0], b[0], t);
     out[1] = Lerp(a[1], b[1], t);
     out[2] = Lerp(a[2], b[2], t);
 }
 
-PJD_INLINE void LerpVec4(const vec4 a, const vec4 b, float t, vec4 out)
+PJD_INLINE void Vec4Lerp(const vec4 a, const vec4 b, float t, vec4 out)
 {
     out[0] = Lerp(a[0], b[0], t);
     out[1] = Lerp(a[1], b[1], t);
@@ -101,7 +101,7 @@ PJD_INLINE int RandomRange(int min, int max)
     return rand() % (max - min + 1) + min;
 }
 
-PJD_INLINE int Encode6BitMorton(int x, int y)
+PJD_INLINE int MortonEncode6Bit(int x, int y)
 {
     auto split1by1 = [](int value)
         {
@@ -114,7 +114,7 @@ PJD_INLINE int Encode6BitMorton(int x, int y)
     return split1by1(x) | (split1by1(y) << 1);
 }
 
-PJD_INLINE void Decode6BitMorton(int code, int* x, int* y)
+PJD_INLINE void MortonDecode6Bit(int code, int* x, int* y)
 {
     auto compact1by1 = [](int value)
         {
@@ -132,7 +132,7 @@ PJD_INLINE void Decode6BitMorton(int code, int* x, int* y)
 // Affine Transformation Functionality
 //=============================================================================
 
-PJD_INLINE void CreateMatrixTransform(float x, float y, float z, mat4 out)
+PJD_INLINE void Matrix4CreateMatrixTransform(float x, float y, float z, mat4 out)
 {
     out[0][0] = 1; out[0][1] = 0; out[0][2] = 0; out[0][3] = x;
     out[1][0] = 0; out[1][1] = 1; out[1][2] = 0; out[1][3] = y;
@@ -140,7 +140,7 @@ PJD_INLINE void CreateMatrixTransform(float x, float y, float z, mat4 out)
     out[3][0] = 0; out[3][1] = 0; out[3][2] = 0; out[3][3] = 1;
 }
 
-PJD_INLINE void CreateMatrixScale(float x, float y, float z, mat4 out)
+PJD_INLINE void Matrix4CreateMatrixScale(float x, float y, float z, mat4 out)
 {
     out[0][0] = x; out[0][1] = 0; out[0][2] = 0; out[0][3] = 0;
     out[1][0] = 0; out[1][1] = y; out[1][2] = 0; out[1][3] = 0;
@@ -148,7 +148,7 @@ PJD_INLINE void CreateMatrixScale(float x, float y, float z, mat4 out)
     out[3][0] = 0; out[3][1] = 0; out[3][2] = 0; out[3][3] = 1;
 }
 
-PJD_INLINE void CreateMatrixRotateX(float angle, mat4 out)
+PJD_INLINE void Matrix4CreateMatrixRotateX(float angle, mat4 out)
 {
     float s, c;
     SinCos(angle, &s, &c);
@@ -158,7 +158,7 @@ PJD_INLINE void CreateMatrixRotateX(float angle, mat4 out)
     out[3][0] = 0; out[3][1] = 0; out[3][2] = 0; out[3][3] = 1;
 }
 
-PJD_INLINE void CreateMatrixRotateY(float angle, mat4 out)
+PJD_INLINE void Matrix4CreateMatrixRotateY(float angle, mat4 out)
 {
     float s, c;
     SinCos(angle, &s, &c);
@@ -168,7 +168,7 @@ PJD_INLINE void CreateMatrixRotateY(float angle, mat4 out)
     out[3][0] = 0; out[3][1] = 0; out[3][2] = 0; out[3][3] = 1;
 }
 
-PJD_INLINE void CreateMatrixRotateZ(float angle, mat4 out)
+PJD_INLINE void Matrix4CreateMatrixRotateZ(float angle, mat4 out)
 {
     float s, c;
     SinCos(angle, &s, &c);
@@ -178,7 +178,7 @@ PJD_INLINE void CreateMatrixRotateZ(float angle, mat4 out)
     out[3][0] = 0; out[3][1] = 0; out[3][2] = 0; out[3][3] = 1;
 }
 
-PJD_INLINE void CreateMatrixLookAt(vec3 eye, vec3 at, vec3 up, mat4 out)
+PJD_INLINE void Matrix4CreateMatrixLookAt(vec3 eye, vec3 at, vec3 up, mat4 out)
 {
     vec3 xaxis, yaxis, zaxis;
     Vec3Sub(at, eye, zaxis);
@@ -198,7 +198,7 @@ PJD_INLINE void CreateMatrixLookAt(vec3 eye, vec3 at, vec3 up, mat4 out)
 //=============================================================================
 // Camera/Viewport Functionality
 //=============================================================================
-PJD_INLINE void CreateMatrixPerspectiveFovLH(float fovy, float aspect, float zn, float zf, mat4 out)
+PJD_INLINE void Matrix4CreateMatrixPerspectiveFovLH(float fovy, float aspect, float zn, float zf, mat4 out)
 {
     float sy = 1.0f / tanf(DEG2RAD(fovy * 0.5f));
     float sx = sy / aspect;
@@ -210,7 +210,7 @@ PJD_INLINE void CreateMatrixPerspectiveFovLH(float fovy, float aspect, float zn,
     out[3][0] = 0;  out[3][1] = 0;  out[3][2] = 1;               out[3][3] = 0;
 }
 
-PJD_INLINE void CreateMatrixPerspectiveLH(float w, float h, float zn, float zf, mat4 out)
+PJD_INLINE void Matrix4CreateMatrixPerspectiveLH(float w, float h, float zn, float zf, mat4 out)
 {
     float sx = 2 * zn / w;
     float sy = 2 * zn / h;
@@ -222,7 +222,7 @@ PJD_INLINE void CreateMatrixPerspectiveLH(float w, float h, float zn, float zf, 
     out[3][0] = 0;  out[3][1] = 0;  out[3][2] = 1;               out[3][3] = 0;
 }
 
-PJD_INLINE void CreateMatrixOrthoLH(float w, float h, float zn, float zf, mat4 out)
+PJD_INLINE void Matrix4CreateMatrixOrthoLH(float w, float h, float zn, float zf, mat4 out)
 {
     float sx = 2 / w;
     float sy = 2 / h;
@@ -247,4 +247,4 @@ PJD_INLINE void ClipToScreen(const vec4 clip, int screenWidth, int screenHeight,
     out[3] = invW;
 }
 
-#endif // PJD_MATHLIB_COMMON_H
+#endif // PJD_MATH_MATHLIB_COMMON_H

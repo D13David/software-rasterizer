@@ -14,6 +14,8 @@
 #include "renderer/render_stats.h"
 #include "shared.h"
 #include "renderer/raster.h"
+#include "renderer/raster2d.h"
+#include "renderer/raster_debug.h"
 #include "renderer/texture_loader.h"
 
 #define FPS_METER_WIDTH 200
@@ -46,13 +48,13 @@ static Command Commands[] =
     { VK_F1, "Toggle Help",              []() { ShowHelp = !ShowHelp; }},
     { 'H',   "Toggle Perf Metrics",      []() { ShowPerformanceMetrics = !ShowPerformanceMetrics; } },
 #if PJD_DEBUG_VIEW_ENABLED
-    { '0',   "Scene Rendering",          []() { SetDebugMode(DM_None); }},
-    { '1',   "Show Face Mip-Levels",     []() { SetDebugMode(DM_FaceMipMapLevel); } },
-    { '2',   "Show Face Derivatives",    []() { SetDebugMode(DM_FaceDerivatives); } },
-    { '3',   "Show Tile Classification", []() { SetDebugMode(DM_TileClassification); } },
-    { '4',   "Show Depth",               []() { SetDebugMode(DM_DepthBuffer); } },
+    { '0',   "Scene Rendering",          []() { SetDebugMode(DebugMode::NONE); }},
+    { '1',   "Show Face Mip-Levels",     []() { SetDebugMode(DebugMode::FACE_MIP_MAP_LEVEL); } },
+    { '2',   "Show Face Derivatives",    []() { SetDebugMode(DebugMode::FACE_DERIVATIVES); } },
+    { '3',   "Show Tile Classification", []() { SetDebugMode(DebugMode::TILE_CLASSIFICATION); } },
+    { '4',   "Show Depth",               []() { SetDebugMode(DebugMode::DEPTH_BUFFER); } },
 #endif
-    { '5',   "Toggle Wireframe Overlay", []() { WireFrameOverlay = !WireFrameOverlay; SetDrawMode(WireFrameOverlay ? DrawMode::Wireframe : DrawMode::Solid); }},
+    { '5',   "Toggle Wireframe Overlay", []() { WireFrameOverlay = !WireFrameOverlay; SetDrawMode(WireFrameOverlay ? DrawMode::WIREFRAME : DrawMode::SOLID); }},
     { VK_F11,"Save Screenshot",          []() { CaptureScreenshot(); } },
     { 0, 0 }
 };
@@ -100,7 +102,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         return 0;
     }
 
-    FPSMeterInitialize();
+    FpsMeterInitialize();
 
     LastTime = GetTickCount64();
 
@@ -114,7 +116,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
 
         ProfilerReset();
 #if PJD_USE_RENDER_STATS
-        ResetRenderStats();
+        RenderStatsReset();
 #endif // PJD_USE_RENDER_STATS
 
         {
@@ -134,10 +136,10 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
 
         if (ShowPerformanceMetrics)
         {
-            FPSMeterUpdate();
-            FPSMeterDraw(0, PJD_FB_HEIGHT - 100 - FPS_METER_HEIGHT, FPS_METER_WIDTH, FPS_METER_HEIGHT);
+            FpsMeterUpdate();
+            FpsMeterDraw(0, PJD_FB_HEIGHT - 100 - FPS_METER_HEIGHT, FPS_METER_WIDTH, FPS_METER_HEIGHT);
 #if PJD_USE_RENDER_STATS
-            DrawRenderStats(PJD_FB_WIDTH - 300, 10);
+            RenderStatsDraw(PJD_FB_WIDTH - 300, 10);
 #endif // PJD_USE_RENDER_STATS
         }
 
@@ -147,7 +149,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
             const int height = 200;
             int top = (PJD_FB_HEIGHT - height) / 2;
             int left = (PJD_FB_WIDTH - width) / 2;
-            DrawRectangle(left, top, width, height, COLOR(0.4f, 0.4f, 0.4f), CLOSE_DOT_FILL);
+            DrawRectangle(left, top, width, height, COLOR(0.4f, 0.4f, 0.4f), FillStyle::CLOSE_DOT_FILL);
 
             int offset = top + 5;
             for (int i = 0; Commands[i].Help; ++i)
@@ -160,7 +162,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         }
 
         if (ShowPerformanceMetrics) {
-            DrawProfilerStats(10, 10, 300);
+            ProfilerDrawStats(10, 10, 300);
         }
 
         if (!Thirteen::Render()) {

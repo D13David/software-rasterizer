@@ -1,5 +1,5 @@
-#ifndef PJD_RENDER_STATS_H
-#define PJD_RENDER_STATS_H
+#ifndef PJD_RENDERER_RENDER_STATS_H
+#define PJD_RENDERER_RENDER_STATS_H
 
 #include "common/common.h"
 
@@ -7,7 +7,7 @@
 
 using AtomicInt = std::atomic<int>;
 
-typedef struct RenderStats
+struct RenderStats
 {
     PJD_ALIGN(16) AtomicInt TrianglesClipped;
     PJD_ALIGN(16) AtomicInt TrianglesCulled;
@@ -18,7 +18,7 @@ typedef struct RenderStats
     PJD_ALIGN(16) AtomicInt TilesPartial;
     PJD_ALIGN(16) AtomicInt QuadsDepthRejected;
     PJD_ALIGN(16) AtomicInt QuadsShaded;
-} RenderStats;
+};
 
 extern RenderStats Stats;
 
@@ -29,8 +29,8 @@ extern RenderStats Stats;
 #endif
 
 #if PJD_USE_RENDER_STATS
-void ResetRenderStats();
-void DrawRenderStats(int posX, int posY);
+void RenderStatsReset();
+void RenderStatsDraw(int posX, int posY);
 #endif // PJD_USE_RENDER_STATS
 
-#endif // PJD_RENDER_STATS_H
+#endif // PJD_RENDERER_RENDER_STATS_H

@@ -1,10 +1,10 @@
-#ifndef PJD_MAT4_H
-#define PJD_MAT4_H
+#ifndef PJD_MATH_MAT4_H
+#define PJD_MATH_MAT4_H
 
-#include "mathlib_common.h"
-#include "mathlib_intrinsics.h"
+#include "math/mathlib_common.h"
+#include "math/mathlib_intrinsics.h"
 
-PJD_INLINE void CopyMatrix(mat4 m1, mat4 out)
+PJD_INLINE void Matrix4Copy(mat4 m1, mat4 out)
 {
 #if defined(__SSE2__)
     for (int i = 0; i < 4; i++) {
@@ -15,7 +15,7 @@ PJD_INLINE void CopyMatrix(mat4 m1, mat4 out)
 #endif
 }
 
-PJD_INLINE void Matrix4Idendity(mat4 out)
+PJD_INLINE void Matrix4Identity(mat4 out)
 {
     out[0][0] = 1; out[0][1] = 0; out[0][2] = 0; out[0][3] = 0;
     out[1][0] = 0; out[1][1] = 1; out[1][2] = 0; out[1][3] = 0;
@@ -86,4 +86,4 @@ PJD_INLINE void Matrix4MulVec3(mat4 m, vec3 v, float w, vec4 out)
     Matrix4MulVec(m, tmp, out);
 }
 
-#endif // PJD_MAT4_H
+#endif // PJD_MATH_MAT4_H

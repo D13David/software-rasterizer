@@ -1,5 +1,5 @@
-#ifndef PJD_COMMON_H
-#define PJD_COMMON_H
+#ifndef PJD_COMMON_COMMON_H
+#define PJD_COMMON_COMMON_H
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -61,4 +61,4 @@ PJD_INLINE const char* Format(const char* fmt, ...)
 
 #define Trace(fmt, ...) OutputDebugStringA(Format(fmt, __VA_ARGS__))
 
-#endif // PJD_COMMON_H
+#endif // PJD_COMMON_COMMON_H

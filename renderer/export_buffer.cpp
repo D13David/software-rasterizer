@@ -1,6 +1,7 @@
-#include "export_buffer.h"
-#include "common.h"
+#include "renderer/export_buffer.h"
+#include "common/common.h"
 #include "renderer/raster.h"
+#include "renderer/raster2d.h"
 
 #include <assert.h>
 #include <atomic>
@@ -198,7 +199,7 @@ void ExportBufferReset(ExportBufferHandle buffer, bool forceFlush)
     buffer->PublishedRegionIndex = 0;
 }
 
-void DebugDrawExportBufferBuckets(ExportBufferHandle buffer, int x, int y, int width, int height)
+void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int width, int height)
 {
     if (!buffer) return;
 
@@ -238,13 +239,13 @@ void DebugDrawExportBufferBuckets(ExportBufferHandle buffer, int x, int y, int w
     // --- Memory Usage Bar ---
     int barHeight = 16;
     int barY = y + line * 16 + 4;
-    DrawRectangle(x, barY, width, barHeight, COLOR(0.1f, 0.1f, 0.1f), SOLID_FILL);
+    DrawRectangle(x, barY, width, barHeight, COLOR(0.1f, 0.1f, 0.1f), FillStyle::SOLID_FILL);
 
     int reservedW = (int)((float)reserved / buffer->Capacity * width);
     int publishedW = (int)((float)published / buffer->Capacity * width);
 
-    DrawRectangle(x, barY, reservedW, barHeight, COLOR(1.0f, 1.0f, 0.0f), SOLID_FILL); 
-    DrawRectangle(x, barY, publishedW, barHeight, COLOR(0.0f, 1.0f, 0.0f), SOLID_FILL);
+    DrawRectangle(x, barY, reservedW, barHeight, COLOR(1.0f, 1.0f, 0.0f), FillStyle::SOLID_FILL);
+    DrawRectangle(x, barY, publishedW, barHeight, COLOR(0.0f, 1.0f, 0.0f), FillStyle::SOLID_FILL);
 
     // --- Compressed Region Queue ---
     int regionBarY = barY + barHeight + 8;

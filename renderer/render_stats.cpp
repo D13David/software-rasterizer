@@ -1,11 +1,12 @@
-#include "render_stats.h"
-#include "raster.h"
+#include "renderer/render_stats.h"
+#include "renderer/raster.h"
+#include "renderer/raster2d.h"
 
 #if PJD_USE_RENDER_STATS
 
 RenderStats Stats;
 
-void ResetRenderStats()
+void RenderStatsReset()
 {
     Stats.TrianglesClipped = 0;
     Stats.TrianglesCulled = 0;
@@ -18,7 +19,7 @@ void ResetRenderStats()
     Stats.QuadsShaded = 0;
 }
 
-void DrawRenderStats(int posX, int posY)
+void RenderStatsDraw(int posX, int posY)
 {
     int offsetY = posY;
 

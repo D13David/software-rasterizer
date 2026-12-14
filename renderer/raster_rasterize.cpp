@@ -1,10 +1,13 @@
-#include "raster.h"
-#include "raster_internal.h"
+#include "renderer/raster.h"
 #include "common/profile.h"
 #include "common/thread_pool.h"
 #include "common/parallel_for.h"
-#include "common/export_buffer.h"
-#include "render_stats.h"
+#include "renderer/raster2d.h"
+#include "renderer/raster_internal.h"
+#include "renderer/export_buffer.h"
+#include "renderer/render_stats.h"
+
+#define I(idx, attr) interpolants[idx].attr
 
 typedef enum TileCoverage : uint8_t
 {
@@ -115,7 +118,7 @@ static rgba8 DebugViewMipLevel(float mipLevel)
 {
     vec3 mipDebugColor;
     int firstMipLevel = (int)mipLevel;
-    LerpVec3(MipDebugColors[firstMipLevel + 0], MipDebugColors[firstMipLevel + 1], mipLevel - firstMipLevel, mipDebugColor);
+    Vec3Lerp(MipDebugColors[firstMipLevel + 0], MipDebugColors[firstMipLevel + 1], mipLevel - firstMipLevel, mipDebugColor);
     return COLOR(mipDebugColor[0], mipDebugColor[1], mipDebugColor[2]);
 }
 #endif
@@ -154,12 +157,14 @@ static PJD_INLINE rgba8 ShadePixel(const DrawCallState* state, float mipLevel, c
     switch (Ctx.DebugMode)
     {
 #if DEBUG_MIP_LEVELS
-    case DM_FaceMipMapLevel: return DebugViewMipLevel(mipLevel);
+    case DebugMode::FACE_MIP_MAP_LEVEL: return DebugViewMipLevel(mipLevel);
 #endif
 
 #if DEBUG_SCREENSPACE_DERIVATIVES
-    case DM_FaceDerivatives: return DebugViewScreenSpaceDerivatives(params.dudx, params.dudy, params.dvdx, params.dvdy);
+    case DebugMode::FACE_DERIVATIVES: return DebugViewScreenSpaceDerivatives(params.dudx, params.dudy, params.dvdx, params.dvdy);
 #endif 
+    default:
+        break;
     }
 #endif
 
@@ -227,16 +232,20 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
         {
             Interpolants interpolants[4];
 
-            I(0, cx0) = cx0Row; I(1, cx0) = cx0Row + A12; I(2, cx0) = cx0Row + B12; I(3, cx0) = cx0Row + A12 + B12;
-            I(0, cx1) = cx1Row; I(1, cx1) = cx1Row + A20; I(2, cx1) = cx1Row + B20; I(3, cx1) = cx1Row + A20 + B20;
-            I(0, cx2) = cx2Row; I(1, cx2) = cx2Row + A01; I(2, cx2) = cx2Row + B01; I(3, cx2) = cx2Row + A01 + B01;
+            const int cx[4][3] =
+            {
+                { cx0Row,             cx1Row,             cx2Row             },
+                { cx0Row + A12,       cx1Row + A20,       cx2Row + A01       },
+                { cx0Row + B12,       cx1Row + B20,       cx2Row + B01       },
+                { cx0Row + A12 + B12, cx1Row + A20 + B20, cx2Row + A01 + B01 }
+            };
 
             int tileCoverageMask = 0xf;
             if constexpr (!fullyCovered)
             {
                 tileCoverageMask = 0;
                 for (int i = 0; i < 4; ++i) {
-                    tileCoverageMask |= ((I(i, cx0) | I(i, cx1) | I(i, cx2)) >= 0) << i;
+                    tileCoverageMask |= ((cx[i][0] | cx[i][1] | cx[i][2]) >= 0) << i;
                 }
                 if (tileCoverageMask == 0) {
                     continue;
@@ -254,9 +263,9 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             int index[4];
             for (int i = 0; i < 4; ++i)
             {
-                w[i][0] = I(i,cx0) * invArea;
-                w[i][1] = I(i,cx1) * invArea;
-                w[i][2] = I(i,cx2) * invArea;
+                w[i][0] = cx[i][0] * invArea;
+                w[i][1] = cx[i][1] * invArea;
+                w[i][2] = cx[i][2] * invArea;
 
                 I(i,px) = x + (i & 1);
                 I(i,py) = y + (i >> 1);

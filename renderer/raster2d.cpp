@@ -1,5 +1,6 @@
-#include "raster.h"
-#include "raster_internal.h"
+#include "renderer/raster.h"
+#include "renderer/raster_internal.h"
+#include "renderer/raster2d.h"
 
 static uint8_t FillPatterns[][8] =
 {
@@ -318,7 +319,7 @@ void DrawLine(int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness /*=
     int ax = 2 * dx, ay = 2 * dy;
     int range = thickness / 2;
     int maskIndex = 0;
-    uint16_t mask = LineStyles[style];
+    uint16_t mask = LineStyles[(int)style];
 
     if (dy <= dx)
     {
@@ -398,7 +399,7 @@ void DrawRectangle(int posX, int posY, int w, int h, rgba8 color, FillStyle styl
     }
 
     for (int y = 0; y < h; y++) {
-        FillHorizontalLine(posX, posX + w, posY + y, color, FillPatterns[style]);
+        FillHorizontalLine(posX, posX + w, posY + y, color, FillPatterns[(int)style]);
     }
 }
 
@@ -419,10 +420,10 @@ void DrawCircle(int cx, int cy, int radius, uint32_t color, FillStyle style)
         DrawPixelToScreenSafe(cx + y, cy - x, color);
         DrawPixelToScreenSafe(cx - y, cy - x, color);
 
-        FillHorizontalLine(cx - x, cx + x, cy + y, color, FillPatterns[style]);
-        FillHorizontalLine(cx - x, cx + x, cy - y, color, FillPatterns[style]);
-        FillHorizontalLine(cx - y, cx + y, cy + x, color, FillPatterns[style]);
-        FillHorizontalLine(cx - y, cx + y, cy - x, color, FillPatterns[style]);
+        FillHorizontalLine(cx - x, cx + x, cy + y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(cx - x, cx + x, cy - y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(cx - y, cx + y, cy + x, color, FillPatterns[(int)style]);
+        FillHorizontalLine(cx - y, cx + y, cy - x, color, FillPatterns[(int)style]);
 
         if (d >= 0) {
             d += -4 * (y--) + 4;
@@ -444,8 +445,8 @@ void DrawEllipse(int cx, int cy, int rx, int ry, uint32_t color, FillStyle style
     long p = ry2 - (rx2 * ry) + (rx2 / 4);
     while (px < py)
     {
-        FillHorizontalLine(cx - x, cx + x, cy + y, color, FillPatterns[style]);
-        FillHorizontalLine(cx - x, cx + x, cy - y, color, FillPatterns[style]);
+        FillHorizontalLine(cx - x, cx + x, cy + y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(cx - x, cx + x, cy - y, color, FillPatterns[(int)style]);
 
         DrawPixelToScreenSafe(cx + x, cy + y, color);
         DrawPixelToScreenSafe(cx - x, cy + y, color);
@@ -467,8 +468,8 @@ void DrawEllipse(int cx, int cy, int rx, int ry, uint32_t color, FillStyle style
     p = (long)(ry2 * (x + 0.5f) * (x + 0.5f) + rx2 * (y - 1) * (y - 1) - rx2 * ry2);
     while (y >= 0)
     {
-        FillHorizontalLine(cx - x, cx + x, cy + y, color, FillPatterns[style]);
-        FillHorizontalLine(cx - x, cx + x, cy - y, color, FillPatterns[style]);
+        FillHorizontalLine(cx - x, cx + x, cy + y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(cx - x, cx + x, cy - y, color, FillPatterns[(int)style]);
 
         DrawPixelToScreenSafe(cx + x, cy + y, color);
         DrawPixelToScreenSafe(cx - x, cy + y, color);

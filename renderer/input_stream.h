@@ -1,46 +1,15 @@
-#ifndef PJD_INPUT_STREAM
-#define PJD_INPUT_STREAM
+#ifndef PJD_RENDERER_INPUT_STREAM
+#define PJD_RENDERER_INPUT_STREAM
 
-#include "raster_types.h"
+#include "renderer/raster_types.h"
 
-#include <winnt.h>
+void InputStreamComputeOffsets (InputElementDescriptor* elements, int numElements);
 
-#if __cplusplus
-extern "C" {
-#endif
+size_t InputStreamStride (const InputElementDescriptor* elements, int numElements, uint32_t streamIndex = 0);
 
-void 
-InputStreamComputeOffsets (
-    InputElementDescriptor* elements, 
-    int numElements
-    );
+const InputElementDescriptor* InputStreamElementByType (const InputElementDescriptor* elements, int numElements, InputElementType type,
+    uint32_t typeIndex = 0, uint32_t streamIndex = UINT32_MAX);
 
-size_t 
-InputStreamStride (
-    const InputElementDescriptor* elements, 
-    int numElements, 
-    uint32_t streamIndex = 0
-    );
+const void* InputStreamElementPtr (const void* stream, const InputElementDescriptor* element, size_t stride, size_t index);
 
-const InputElementDescriptor* 
-InputStreamElementByType (
-    const InputElementDescriptor* elements,
-    int numElements,
-    InputElementType type,
-    uint32_t typeIndex = 0,
-    uint32_t streamIndex = UINT32_MAX
-    );
-
-const void* 
-InputStreamElementPtr (
-    const void* stream,
-    const InputElementDescriptor* element,
-    size_t stride,
-    size_t index
-    );
-
-#if __cplusplus
-}
-#endif
-
-#endif // PJD_INPUT_STREAM
+#endif // PJD_RENDERER_INPUT_STREAM

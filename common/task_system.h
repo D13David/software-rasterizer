@@ -1,5 +1,5 @@
-#ifndef PJD_TASK_SYSTEM_H
-#define PJD_TASK_SYSTEM_H
+#ifndef PJD_COMMON_TASK_SYSTEM_H
+#define PJD_COMMON_TASK_SYSTEM_H
 
 #include "common/thread_pool.h"
 
@@ -28,17 +28,9 @@ typedef struct Task
 } Task;
 
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void TaskInit(Task* task, void (*func)(Task*, void*), void* arg);
 void TaskDependsOn(Task* task, Task* dep, ThreadPoolHandle pool);
 void TaskSubmit(Task* task, ThreadPoolHandle pool);
-
-#ifdef __cplusplus
-}
-#endif
 
 template <typename F>
 void TaskInit(Task* task, F&& f) {
@@ -58,4 +50,4 @@ void TaskInit(Task* task, F&& f) {
     task->arg = nullptr; // not needed since storage holds lambda
 }
 
-#endif // PJD_TASK_SYSTEM_H
+#endif // PJD_COMMON_TASK_SYSTEM_H

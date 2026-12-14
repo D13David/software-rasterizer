@@ -1,11 +1,7 @@
-#ifndef PJD_EXPORT_BUFFER_H
-#define PJD_EXPORT_BUFFER_H
+#ifndef PJD_RENDERER_EXPORT_BUFFER_H
+#define PJD_RENDERER_EXPORT_BUFFER_H
 
 #include <stdint.h>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct ExportBuffer* ExportBufferHandle;
 
@@ -29,10 +25,6 @@ void ExportBufferPublish(ExportBufferHandle buffer, const Range* range);
 // consumer API
 Range ExportBufferReadPublished(ExportBufferHandle buffer);
 
-void DebugDrawExportBufferBuckets(ExportBufferHandle buffer, int x, int y, int width, int height);
+void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int width, int height);
 
-#ifdef __cplusplus
-}
-#endif
-
-#endif // PJD_EXPORT_BUFFER_H
+#endif // PJD_RENDERER_EXPORT_BUFFER_H

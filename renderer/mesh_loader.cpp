@@ -1,6 +1,6 @@
-#include "mesh_loader.h"
-#include "texture_loader.h"
-#include "mesh.h"
+#include "renderer/mesh_loader.h"
+#include "renderer/texture_loader.h"
+#include "renderer/mesh.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -73,7 +73,7 @@ static void CalcNormal(float N[3], float v0[3], float v1[3], float v2[3]) {
     }
 }
 
-int GenerateMeshTriangle(Mesh** outputMesh)
+int MeshGenerateTriangle(Mesh** outputMesh)
 {
     const int vertexSize = sizeof(vec3) + sizeof(vec2);
     Mesh* mesh = MeshCreate(vertexSize, 3, 1);
@@ -82,10 +82,10 @@ int GenerateMeshTriangle(Mesh** outputMesh)
 
     *outputMesh = mesh;
 
-    mesh->InputDesc[0].Type = InputElementType::Position;
+    mesh->InputDesc[0].Type = InputElementType::POSITION;
     mesh->InputDesc[0].Format = InputElementFormat::FLOAT3;
     mesh->InputDesc[0].Offset = 0;
-    mesh->InputDesc[1].Type = InputElementType::Texcoord;
+    mesh->InputDesc[1].Type = InputElementType::TEXCOORD;
     mesh->InputDesc[1].Format = InputElementFormat::FLOAT2;
     mesh->InputDesc[1].Offset = mesh->InputDesc[0].Offset + 12; // color float3
     mesh->NumInputElements = 2;
@@ -118,13 +118,13 @@ int GenerateMeshTriangle(Mesh** outputMesh)
     indices[2] = 2;
 
     mesh->Surfaces[0].IndexBuffer = indices;
-    mesh->Surfaces[0].Texture = LoadCheckerboardTexture();
+    mesh->Surfaces[0].Texture = TextureCreateCheckerboard();
     mesh->Surfaces[0].NumPrimitives = 1;
 
     return 1;
 }
 
-int GenerateMeshQuad(Mesh** outputMesh, float width, float height)
+int MeshGenerateQuad(Mesh** outputMesh, float width, float height)
 {
     const int vertexSize = sizeof(vec3) + sizeof(vec2);
     Mesh* mesh = MeshCreate(vertexSize, 4, 1);
@@ -133,11 +133,11 @@ int GenerateMeshQuad(Mesh** outputMesh, float width, float height)
 
     *outputMesh = mesh;
 
-    mesh->InputDesc[0].Type = InputElementType::Position;
+    mesh->InputDesc[0].Type = InputElementType::POSITION;
     mesh->InputDesc[0].Format = InputElementFormat::FLOAT3;
     mesh->InputDesc[0].Offset = 0;
 
-    mesh->InputDesc[1].Type = InputElementType::Texcoord;
+    mesh->InputDesc[1].Type = InputElementType::TEXCOORD;
     mesh->InputDesc[1].Format = InputElementFormat::FLOAT2;
     mesh->InputDesc[1].Offset = 12;
 
@@ -191,13 +191,13 @@ int GenerateMeshQuad(Mesh** outputMesh, float width, float height)
     indices[3] = 0; indices[4] = 2; indices[5] = 3;
 
     mesh->Surfaces[0].IndexBuffer = indices;
-    mesh->Surfaces[0].Texture = LoadCheckerboardTexture();
+    mesh->Surfaces[0].Texture = TextureCreateCheckerboard();
     mesh->Surfaces[0].NumPrimitives = 2;
 
     return 1;
 }
 
-int LoadMeshFromFile(const char* filename, Mesh** outputMesh)
+int MeshLoadFromFile(const char* filename, Mesh** outputMesh)
 {
     tinyobj_attrib_t attrib;
     tinyobj_shape_t* shapes = NULL;
@@ -222,10 +222,10 @@ int LoadMeshFromFile(const char* filename, Mesh** outputMesh)
 
     *outputMesh = mesh;
 
-    mesh->InputDesc[0].Type = InputElementType::Position;
+    mesh->InputDesc[0].Type = InputElementType::POSITION;
     mesh->InputDesc[0].Format = InputElementFormat::FLOAT3;
     mesh->InputDesc[0].Offset = 0;
-    mesh->InputDesc[1].Type = InputElementType::Texcoord;
+    mesh->InputDesc[1].Type = InputElementType::TEXCOORD;
     mesh->InputDesc[1].Format = InputElementFormat::FLOAT2;
     mesh->InputDesc[1].Offset = mesh->InputDesc[0].Offset + 12; // color float3
     mesh->NumInputElements = 2;
@@ -234,7 +234,7 @@ int LoadMeshFromFile(const char* filename, Mesh** outputMesh)
     mesh->Surfaces[0].NumPrimitives = attrib.num_face_num_verts;
 
     if (num_materials >= 1) {
-        mesh->Surfaces[0].Texture = LoadTexture(materials[0].diffuse_texname);
+        mesh->Surfaces[0].Texture = TextureLoadFromFile(materials[0].diffuse_texname);
     }
 
     size_t face_offset = 0;

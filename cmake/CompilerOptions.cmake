@@ -1,3 +1,12 @@
+option(PJD_ENABLE_AVX2
+    "Enable AVX2 instruction set"
+    OFF
+)
+
+option(PJD_PROFILING_ENABLED
+    "Enable profiling instrumentation in Debug and Profile configurations"
+    OFF
+)
 
 add_library(pjd_compiler_options INTERFACE)
 
@@ -36,6 +45,9 @@ if(MSVC)
         $<$<CONFIG:Profile>:PJD_PROFILING_BUILD>
 
         $<$<CONFIG:Release>:NDEBUG>
+
+        # profiling enabled
+        $<$<AND:$<BOOL:${PJD_PROFILING_ENABLED}>,$<OR:$<CONFIG:Debug>,$<CONFIG:Profile>>>:PJD_PROFILING_ENABLED>
     )
 
 endif()

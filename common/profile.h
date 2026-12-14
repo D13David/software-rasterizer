@@ -1,11 +1,7 @@
-#ifndef PJD_PROFILE_H
-#define PJD_PROFILE_H
+#ifndef PJD_COMMON_PROFILE_H
+#define PJD_COMMON_PROFILE_H
 
-#include "common.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
+#include "common/common.h"
 
 #if defined(DECLARE_INTERFACE)
 #undef DECLARE_INTERFACE
@@ -19,7 +15,7 @@ extern "C" {
 
 DECLARE_INTERFACE(void ProfilerInitialize());
 DECLARE_INTERFACE(void ProfilerReset());
-DECLARE_INTERFACE(void DrawProfilerStats(int posX, int posY, int width));
+DECLARE_INTERFACE(void ProfilerDrawStats(int posX, int posY, int width));
 DECLARE_INTERFACE(size_t ProfileRegisterNode(const char* name));
 DECLARE_INTERFACE(void ProfileStackPushId(size_t id));
 DECLARE_INTERFACE(void ProfileStackPop());
@@ -44,9 +40,5 @@ DECLARE_INTERFACE(void ProfileStackPop());
 #define PROFILE_START(name)
 #define PROFILE_END()
 #endif // PJD_PROFILING_ENABLED
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif // PJD_PROFILE_H
