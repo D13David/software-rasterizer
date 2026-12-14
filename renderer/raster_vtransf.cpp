@@ -254,15 +254,15 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
             }
 
             ClipVertex v0 = clipped[0];
-            ClipToScreen(v0.ClipSpacePos, PJD_FB_WIDTH - 1, PJD_FB_HEIGHT - 1, v0.ClipSpacePos);
+            ClipToScreen(v0.ClipSpacePos, PJD_FB_WIDTH, PJD_FB_HEIGHT, v0.ClipSpacePos);
 
             for (int i = 1; i < numClippedVertices - 1; ++i)
             {
                 ClipVertex v1 = clipped[i];
-                ClipToScreen(v1.ClipSpacePos, PJD_FB_WIDTH - 1, PJD_FB_HEIGHT - 1, v1.ClipSpacePos);
+                ClipToScreen(v1.ClipSpacePos, PJD_FB_WIDTH, PJD_FB_HEIGHT, v1.ClipSpacePos);
 
                 ClipVertex v2 = clipped[i + 1];
-                ClipToScreen(v2.ClipSpacePos, PJD_FB_WIDTH - 1, PJD_FB_HEIGHT - 1, v2.ClipSpacePos);
+                ClipToScreen(v2.ClipSpacePos, PJD_FB_WIDTH, PJD_FB_HEIGHT, v2.ClipSpacePos);
 
                 if (!SetupTriangle(v0.ClipSpacePos[0], v0.ClipSpacePos[1], 
                                    v1.ClipSpacePos[0], v1.ClipSpacePos[1], 

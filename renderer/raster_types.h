@@ -13,7 +13,6 @@ struct RasterizerDesc
 {
     ModeDesc    BufferDesc;
     void*       FrameBufferPtr;
-    void*       DepthBufferPtr;
 };
 
 enum class InputElementFormat

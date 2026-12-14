@@ -215,7 +215,6 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
     const float invArea = setup->InvArea;
 
     const float* depthBuffer = (const float*)Ctx.Out.DB;
-    const int bufferSize = PJD_FB_WIDTH * PJD_FB_HEIGHT;
 
 #if PJD_USE_RENDER_STATS
     int quadsDepthRejected = 0;
@@ -278,7 +277,7 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
                 index[i] = I(i, py) * PJD_FB_WIDTH + I(i, px);
 #endif
                 const bool tileCovered = (tileCoverageMask & (1 << i));
-                if (tileCovered && !(index[i] < bufferSize && I(i, z) < depthBuffer[index[i]])) {
+                if (tileCovered && !(I(i, z) < depthBuffer[index[i]])) {
                     tileCoverageMask &= ~(1 << i);
                 }
             }

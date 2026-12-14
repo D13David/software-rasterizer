@@ -84,16 +84,12 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         }
     }
 
-    float* depthBuffer = (float*)_aligned_malloc(PJD_FB_WIDTH * PJD_FB_HEIGHT * sizeof(float), 32);
-
     RasterizerInitialize({
             .BufferDesc = {
                 .Width = PJD_FB_WIDTH,
                 .Height = PJD_FB_HEIGHT
             },
-            .FrameBufferPtr = frameBuffer,
-            .DepthBufferPtr = depthBuffer
-
+            .FrameBufferPtr = frameBuffer
         });
 
 
@@ -172,9 +168,6 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
 
     SceneDestroy();
 
-    if (depthBuffer) {
-        _aligned_free(depthBuffer);
-    }
     Thirteen::Shutdown();
 
     return 0;

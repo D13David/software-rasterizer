@@ -21,6 +21,7 @@ DrawCallState       DrawStates[MAX_DRAWS_PER_FLUSH];
 PJD_THREAD_LOCAL const DrawCallState* CurrentDrawState;
 
 static uint32_t*    ColorBuffer[2];
+static float*       DepthBuffer;
 static int          Frame;
 
 static uint32_t     NumPendingDraws;
@@ -73,7 +74,7 @@ void RasterizerInitialize(const RasterizerDesc& init)
         .Width = (int)init.BufferDesc.Width,
         .Height = (int)init.BufferDesc.Height,
         .CB = init.FrameBufferPtr,
-        .DB = init.DepthBufferPtr
+        .DB = NULL
     };
 
 #if PJD_DEBUG_VIEW_ENABLED
@@ -100,8 +101,13 @@ void RasterizerInitialize(const RasterizerDesc& init)
 
     Frame = 0;
     for (int i = 0; i < 2; ++i) {
-        ColorBuffer[i] = (uint32_t*)malloc(Ctx.Out.Width * Ctx.Out.Height * sizeof(uint32_t));
+        ColorBuffer[i] = (uint32_t*)_aligned_malloc(FRAME_BUFFER_PIXEL_COUNT * sizeof(uint32_t), 64);
+        assert(ColorBuffer[i] != NULL);
     }
+
+    DepthBuffer = (float*)_aligned_malloc(FRAME_BUFFER_PIXEL_COUNT * sizeof(float), 64);
+    assert(DepthBuffer != NULL);
+    Ctx.Out.DB = DepthBuffer;
 
     for (int i = 0; i < TILE_WIDTH * TILE_HEIGHT; ++i) {
         MortonDecode6Bit(i, &TileIndexToCoord[i][0], &TileIndexToCoord[i][1]);
@@ -147,6 +153,14 @@ void RasterizerDestroy()
     VirtualFree(MacroTileBins[0].BinnedTriangles, 0, MEM_RELEASE);
     VirtualFree(MacroTileSortScratch, 0, MEM_RELEASE);
     ThreadPoolDestroy(ThreadPool, ShutdownMode::IMMEDIATE);
+
+    for (int i = 0; i < 2; ++i)
+    {
+        _aligned_free(ColorBuffer[i]);
+        ColorBuffer[i] = NULL;
+    }
+    _aligned_free(DepthBuffer);
+    DepthBuffer = NULL;
 }
 
 void SetTextureFilter(TextureFilter filter)
@@ -194,7 +208,7 @@ void Clear(rgba8 color)
 
     PROFILE_AUTO("Frame Buffer Clear");
 
-    int bufferSize = PJD_FB_WIDTH * PJD_FB_HEIGHT;
+    int bufferSize = FRAME_BUFFER_PIXEL_COUNT;
 
     rgba8* colorBuffer = (rgba8*)ColorBuffer[Frame];
 
@@ -210,7 +224,7 @@ void Clear(rgba8 color)
 
 void WriteFramebufferDirect(int offset, rgba8 color)
 {
-    assert(offset < PJD_FB_WIDTH * PJD_FB_HEIGHT);
+    assert(offset < FRAME_BUFFER_PIXEL_COUNT);
     ((rgba8*)ColorBuffer[Frame])[offset] = color;
 }
 
@@ -422,8 +436,7 @@ static void ResolveTiledFrameBuffer(size_t id, int startTile, int endTile, void*
 
     rgba8* outCB = (rgba8*)Ctx.Out.CB;
     const uint32_t* TileBuffer = ColorBuffer[Frame] + startTile * PixelsPerTile;
-    const uint32_t* TileBufferEnd = &ColorBuffer[Frame][PJD_FB_WIDTH*PJD_FB_HEIGHT];
-
+    
     for (int tileIndex = startTile; tileIndex < endTile; ++tileIndex)
     {
         int tileOriginX = (tileIndex % TILE_COUNT_X) * TILE_WIDTH;
@@ -435,11 +448,11 @@ static void ResolveTiledFrameBuffer(size_t id, int startTile, int endTile, void*
         {
             int x, y;
             MortonDecode6Bit(pos, &x, &y);
-            scratch[y * TILE_WIDTH + x] = ((TileBuffer + pos) < TileBufferEnd) ? TileBuffer[pos] : 0;
+            scratch[y * TILE_WIDTH + x] = TileBuffer[pos];
         }
 
-        int tileHeight = min(tileOriginY + TILE_HEIGHT, PJD_FB_HEIGHT - 1) - tileOriginY;
-        int tileWidth = min(tileOriginX + TILE_WIDTH, PJD_FB_WIDTH - 1) - tileOriginX;
+        int tileHeight = min(tileOriginY + TILE_HEIGHT, PJD_FB_HEIGHT) - tileOriginY;
+        int tileWidth = min(tileOriginX + TILE_WIDTH, PJD_FB_WIDTH) - tileOriginX;
         for (int y = 0; y < tileHeight; ++y)
         {
             memcpy(
@@ -468,7 +481,7 @@ void ResolveFrameBuffer()
     if (Ctx.DebugMode == DebugMode::DEPTH_BUFFER)
     {
         // just overrid the colorbuffer so tile resolve is done automatically
-        for (int i = 0; i < PJD_FB_HEIGHT * PJD_FB_WIDTH; ++i) 
+        for (int i = 0; i < FRAME_BUFFER_PIXEL_COUNT; ++i)
         {
             const float zf = 1000.0f;
             const float zn = 10.0f;

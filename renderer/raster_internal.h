@@ -63,6 +63,12 @@ using AtomicInt = std::atomic<int>;
 #define TILE_COUNT_X        ROUND_UP_DIV_INT(PJD_FB_WIDTH, TILE_WIDTH)
 #define TILE_COUNT_Y        ROUND_UP_DIV_INT(PJD_FB_HEIGHT, TILE_HEIGHT)
 
+#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
+#define FRAME_BUFFER_PIXEL_COUNT (TILE_COUNT_X * TILE_COUNT_Y * TILE_WIDTH * TILE_HEIGHT)
+#else
+#define FRAME_BUFFER_PIXEL_COUNT (PJD_FB_WIDTH * PJD_FB_HEIGHT)
+#endif
+
 // macro tile definition
 #define MACRO_TILE_WIDTH    (TILE_WIDTH*8)
 #define MACRO_TILE_HEIGHT   (TILE_HEIGHT*8)
@@ -215,8 +221,8 @@ static PJD_INLINE void ComputeAABB(int x0, int y0, int x1, int y1, int x2, int y
     int xmin = max(minxp & ~1, 0);
     int ymin = max(minyp & ~1, 0);
 
-    int xmax = min((maxxp + 1) & ~1, PJD_FB_WIDTH - 1);
-    int ymax = min((maxyp + 1) & ~1, PJD_FB_HEIGHT - 1);
+    int xmax = min((maxxp + 1) & ~1, (PJD_FB_WIDTH + 1) & ~1);
+    int ymax = min((maxyp + 1) & ~1, (PJD_FB_HEIGHT + 1) & ~1);
 
     out[0] = xmin;
     out[1] = ymin;
