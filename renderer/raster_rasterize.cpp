@@ -14,24 +14,17 @@
 float TileZMax[MAX_TILES];
 
 #if DEBUG_TILE_CLASSIFICATION
-uint8_t* Coverage;
+static uint8_t Coverage[MAX_TILES];
 static void ResetCoverageBuffer()
 {
     int numElements = TILE_COUNT_X * TILE_COUNT_Y;
-    if (!Coverage) {
-        Coverage = (uint8_t*)malloc(numElements * sizeof(uint8_t));
-        assert(Coverage != NULL);
-    }
+    
     for (int i = 0; i < numElements; ++i) {
         Coverage[i] = 3;
     }
 }
 static void TouchTile(int tileIndex, TileCoverage coverage)
 {
-    if (!Coverage) {
-        return;
-    }
-
     if ((uint8_t)coverage < Coverage[tileIndex]) {
         Coverage[tileIndex] = (uint8_t)coverage;
     }

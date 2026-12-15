@@ -331,9 +331,11 @@ void WriteFramebufferDirect(int offset, rgba8 color);
 rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel);
 
 void RunVertexTransform(bool parallelize, int numPrimitives, VertexTransformCommand* command);
-void TriangleBinningInitialize();
-void TriangleBinningDestroy();
+
+size_t BinningMemorySize();
+void TriangleBinningInitialize(struct Arena* arena);
 bool RunTriangleBinning(bool parallelize, const struct Range* range);
+
 void RunRasterizeTriangles(bool parallelize, const struct Range* range);
 
 #if DEBUG_TILE_CLASSIFICATION

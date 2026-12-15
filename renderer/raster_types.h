@@ -9,10 +9,27 @@ struct ModeDesc
     uint32_t    Height;
 };
 
+enum class Lifetime : uint8_t
+{
+    PERSISTENT,
+    SCENE,
+    FRAME,
+    COUNT
+};
+
+struct MemoryDesc
+{
+    size_t PersistentSize;
+    size_t SceneSize;
+    size_t FrameSize;
+    size_t ScratchSize;
+};
+
 struct RasterizerDesc
 {
     ModeDesc    BufferDesc;
     void*       FrameBufferPtr;
+    MemoryDesc  Memory;
 };
 
 enum class InputElementFormat

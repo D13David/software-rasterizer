@@ -1,7 +1,6 @@
 #include "common/parallel_for.h"
 #include "common/common.h"
 
-#include <malloc.h>
 #include <atomic>
 
 using atomic_int = std::atomic<int>;
@@ -16,6 +15,10 @@ typedef struct ParallelForContext
     void*           UserContext;
 } ParallelForContext;
 
+#define MAX_ASYNC_PARALLEL_FOR 16
+static ParallelForContext AsyncContexts[MAX_ASYNC_PARALLEL_FOR];
+static atomic_int NextAsyncContext;
+
 static void ParallelForWorker(size_t id, void* arg)
 {
     ParallelForContext* context = (ParallelForContext*)arg;
@@ -26,9 +29,7 @@ static void ParallelForWorker(size_t id, void* arg)
 
         if (start >= context->End) 
         {
-            if (context->WorkersRemaining.fetch_sub(1) == 1) {
-                free(context);
-            }
+            context->WorkersRemaining.fetch_sub(1);
             break;
         }
 
@@ -53,7 +54,14 @@ void ParallelFor(ThreadPoolHandle pool, int begin, int end, int grainSize, Paral
 
     int numJobs = ThreadPoolGetNumWorkers(pool);
 
-    ParallelForContext* context = (ParallelForContext*)malloc(sizeof(ParallelForContext));
+    ParallelForContext localContext;
+    ParallelForContext* context = &localContext;
+    if (!syncWithTasks)
+    {
+        context = &AsyncContexts[NextAsyncContext.fetch_add(1) % MAX_ASYNC_PARALLEL_FOR];
+        assert(context->WorkersRemaining.load() == 0 && "too many parallel for in flight");
+    }
+
     context->NextIndex.store(begin);
     context->End = end;
     context->GrainSize = grainSize;

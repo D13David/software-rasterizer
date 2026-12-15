@@ -5,9 +5,9 @@
 #include "common/profile.h"
 #include "common/thread_pool.h"
 #include "common/parallel_for.h"
+#include "common/arena_alloc.h"
 
 #include <bit>
-#include <vector>
 
 struct MacroBinEntry
 {
@@ -45,18 +45,25 @@ ScreenTile            TileBins[MAX_TILES];
 static MacroTileBin   MacroTileBins[MAX_MACRO_TILES];
 
 static MacroBinEntry*    MacroBinArena;
+static TileMasks*        MacroBinMasks;
 static uint32_t*         TileBinArena;
 static std::atomic<int>  TileArenaOffset;
 static std::atomic<bool> BinOverflow;
 static int               SliceOffsets[BINNING_MAX_SLICES][MAX_MACRO_TILES];
 
-void TriangleBinningInitialize()
+size_t BinningMemorySize()
 {
-    MacroBinArena = (MacroBinEntry*)VirtualAlloc(NULL, MACRO_BIN_ARENA_ENTRIES * sizeof(MacroBinEntry), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    assert(MacroBinArena != NULL);
+    return ArenaPushSize(MACRO_BIN_ARENA_ENTRIES * sizeof(MacroBinEntry), 64)
+        + ArenaPushSize(MACRO_BIN_ARENA_ENTRIES * sizeof(TileMasks), 64)
+        + ArenaPushSize(TILE_BIN_ARENA_ENTRIES * sizeof(uint32_t), 64);
+}
 
-    TileBinArena = (uint32_t*)VirtualAlloc(NULL, TILE_BIN_ARENA_ENTRIES * sizeof(uint32_t), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    assert(TileBinArena != NULL);
+void TriangleBinningInitialize(Arena* arena)
+{
+    MacroBinArena = ArenaPushArray<MacroBinEntry>(arena, MACRO_BIN_ARENA_ENTRIES, 64);
+    MacroBinMasks = ArenaPushArray<TileMasks>(arena, MACRO_BIN_ARENA_ENTRIES, 64);
+    TileBinArena = ArenaPushArray<uint32_t>(arena, TILE_BIN_ARENA_ENTRIES, 64);
+    assert(MacroBinArena != NULL && MacroBinMasks != NULL && TileBinArena != NULL);
 
     for (int i = 0; i < MAX_TILES; ++i) {
         TileBins[i] = { NULL, 0 };
@@ -65,14 +72,6 @@ void TriangleBinningInitialize()
     for (int i = 0; i < MAX_MACRO_TILES; ++i) {
         MacroTileBins[i] = { NULL, 0 };
     }
-}
-
-void TriangleBinningDestroy()
-{
-    VirtualFree(MacroBinArena, 0, MEM_RELEASE);
-    VirtualFree(TileBinArena, 0, MEM_RELEASE);
-    MacroBinArena = NULL;
-    TileBinArena = NULL;
 }
 
 static PJD_INLINE bool TileRange(const TriSetup& setup, int tileWidth, int tileHeight, int clipMinX, int clipMinY, int clipEndX, int clipEndY,
@@ -224,8 +223,6 @@ static void BinMacroTileIntoTiles(size_t id, int macroTileStart, int macroTileEn
 {
     const BinningContext* binning = (const BinningContext*)context;
 
-    PJD_THREAD_LOCAL std::vector<TileMasks> entryMasks;
-
     for (int macroTileIndex = macroTileStart; macroTileIndex < macroTileEnd; ++macroTileIndex)
     {
         const MacroTileBin& macroTile = MacroTileBins[macroTileIndex];
@@ -237,9 +234,7 @@ static void BinMacroTileIntoTiles(size_t id, int macroTileStart, int macroTileEn
         const int firstTileY = (macroTileIndex / MACRO_TILE_COUNT_X) * MACRO_TILE_SIZE_IN_TILES;
 
         // pass 1: cout per micro tile
-        if (entryMasks.size() < (size_t)macroTile.NumTriangles) {
-            entryMasks.resize(macroTile.NumTriangles);
-        }
+        TileMasks* entryMasks = MacroBinMasks + (macroTile.Entries - MacroBinArena);
 
         int offsets[MACRO_TILE_SIZE_IN_TILES * MACRO_TILE_SIZE_IN_TILES] = {};
         int culled = 0;

@@ -3,6 +3,7 @@
 #include "common/profile.h"
 #include "common/parallel_for.h"
 #include "renderer/raster_internal.h"
+#include "renderer/resources_internal.h"
 #include "renderer/texture_loader.h"
 #include "renderer/export_buffer.h"
 #include "renderer/raster2d.h"
@@ -10,6 +11,7 @@
 #include <float.h>
 
 #define EXPORT_BUFFER_SIZE (128 * 1024 * 1024)
+#define THREAD_POOL_MAX_JOBS (1024 * 32)
 
 extern bool ShowPerformanceMetrics;
 
@@ -29,6 +31,23 @@ static uint32_t     NumPendingDraws;
 static bool         PendingParallel;
 static bool         PendingWireframe;
 static bool         FlushInProgress;
+
+static int NumWorkerThreads()
+{
+#if 0
+    return 1;
+#else
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    return info.dwNumberOfProcessors;
+#endif
+}
+
+// this holds every subsystem that whats to consume space with arena allocator in persistence memory
+static size_t EnginePersistenceMemorySize(int numThreads)
+{
+    return BinningMemorySize();
+}
 
 void RasterizerInitialize(const RasterizerDesc& init)
 {
@@ -54,16 +73,15 @@ void RasterizerInitialize(const RasterizerDesc& init)
         zmax = FLT_MAX;
     }
 
-    SYSTEM_INFO systemInfo;
-    GetSystemInfo(&systemInfo);
-#if 0
-    int numThreads = 1;
-#else
-    int numThreads = systemInfo.dwNumberOfProcessors;
-#endif
-    ThreadPool = ThreadPoolCreate(numThreads, 1024 * 32);
-
     assert(Ctx.Out.Width * SUBPIXEL_SCALE <= INT16_MAX && Ctx.Out.Height * SUBPIXEL_SCALE <= INT16_MAX);
+
+    const int numThreads = NumWorkerThreads();
+
+    CHECKED(ResourcesInitialize(init.Memory, EnginePersistenceMemorySize(numThreads)));
+    Arena* persistentMemory = ResourcesGetMemory(Lifetime::PERSISTENT);
+
+    ThreadPool = ThreadPoolCreate(numThreads, THREAD_POOL_MAX_JOBS);
+    assert(ThreadPool != NULL);
 
     size_t maxRegions = EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8);
     ExportBuffer = ExportBufferCreate(EXPORT_BUFFER_SIZE, maxRegions);
@@ -88,7 +106,7 @@ void RasterizerInitialize(const RasterizerDesc& init)
         }
     }
 
-    TriangleBinningInitialize();
+    TriangleBinningInitialize(persistentMemory);
 
     NumPendingDraws = 0;
     PendingParallel = false;
@@ -98,9 +116,10 @@ void RasterizerInitialize(const RasterizerDesc& init)
 
 void RasterizerDestroy()
 {
-    TriangleBinningDestroy();
+    FlushDraws();
 
     ThreadPoolDestroy(ThreadPool, ShutdownMode::IMMEDIATE);
+    ThreadPool = NULL;
 
     for (int i = 0; i < 2; ++i)
     {
@@ -109,6 +128,8 @@ void RasterizerDestroy()
     }
     _aligned_free(DepthBuffer);
     DepthBuffer = NULL;
+
+    ResourcesDestroy();
 }
 
 void SetTextureFilter(TextureFilter filter)
@@ -345,6 +366,11 @@ static uint32_t RecordDrawState(bool parallel)
     PendingWireframe |= (Ctx.DrawMode == DrawMode::WIREFRAME);
 
     return drawIndex;
+}
+
+void BeginFrame()
+{
+    ResourcesRelease(Lifetime::FRAME);
 }
 
 void DrawTriangleList(const void* data, const uint32_t* indices, const InputElementDescriptor* elements, int numInputElements, int numPrimitives, mat4 ProjectionMatrix, bool parallel)

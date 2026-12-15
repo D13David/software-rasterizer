@@ -17,6 +17,7 @@
 #include "renderer/raster2d.h"
 #include "renderer/raster_debug.h"
 #include "renderer/texture_loader.h"
+#include "renderer/resources.h"
 
 #define FPS_METER_WIDTH 200
 #define FPS_METER_HEIGHT 70
@@ -115,6 +116,8 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         RenderStatsReset();
 #endif // PJD_USE_RENDER_STATS
 
+        BeginFrame();
+
         {
             PROFILE_AUTO("Scene Frame Render");
             SceneRenderFrame();
@@ -167,6 +170,8 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
     }
 
     SceneDestroy();
+    ResourcesRelease(Lifetime::SCENE);
+    RasterizerDestroy();
 
     Thirteen::Shutdown();
 
