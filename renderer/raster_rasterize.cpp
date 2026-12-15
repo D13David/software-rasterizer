@@ -315,13 +315,16 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             float dvdx = ((I(1,v) + I(3,v)) - (I(0,v) + I(2,v))) * 0.5f;
             float dvdy = ((I(2,v) + I(3,v)) - (I(0,v) + I(1,v))) * 0.5f;
 
-            float dudx2 = dudx * dudx;
-            float dudy2 = dudy * dudy;
-            float dvdx2 = dvdx * dvdx;
-            float dvdy2 = dvdy * dvdy;
+            const float tw2 = state->Texture.Width * state->Texture.Width;
+            const float th2 = state->Texture.Height * state->Texture.Height;
+
+            float dudx2 = dudx * dudx * tw2;
+            float dudy2 = dudy * dudy * tw2;
+            float dvdx2 = dvdx * dvdx * th2;
+            float dvdy2 = dvdy * dvdy * th2;
 
             float rho2 = max(dudx2 + dvdx2, dudy2 + dvdy2);
-            float mipLevel = 0.5f * Log2Fast(rho2 * state->Texture.Width * state->Texture.Width);
+            float mipLevel = 0.5f * Log2Fast(rho2);
             mipLevel = Clamp(mipLevel, 0.0f, (float)state->Texture.MipLevels - 1);
 
 #if PJD_DEBUG_VIEW_ENABLED

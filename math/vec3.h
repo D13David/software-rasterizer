@@ -3,35 +3,35 @@
 
 #include "math/mathlib_common.h"
 
-PJD_INLINE void Vec3Mul(vec3 v, float s, vec3 out)
+PJD_INLINE void Vec3Mul(const vec3 v, float s, vec3 out)
 {
     out[0] = v[0] * s;
     out[1] = v[1] * s;
     out[2] = v[2] * s;
 }
 
-PJD_INLINE void Vec3Add(vec3 a, vec3 b, vec3 out)
+PJD_INLINE void Vec3Add(const vec3 a, const vec3 b, vec3 out)
 {
     out[0] = a[0] + b[0];
     out[1] = a[1] + b[1];
     out[2] = a[2] + b[2];
 }
 
-PJD_INLINE void Vec3Sub(vec3 a, vec3 b, vec3 out)
+PJD_INLINE void Vec3Sub(const vec3 a, const vec3 b, vec3 out)
 {
     out[0] = a[0] - b[0];
     out[1] = a[1] - b[1];
     out[2] = a[2] - b[2];
 }
 
-PJD_INLINE void Vec3Cross(vec3 a, vec3 b, vec3 out)
+PJD_INLINE void Vec3Cross(const vec3 a, const vec3 b, vec3 out)
 {
     out[0] = a[1] * b[2] - a[2] * b[1];
     out[1] = a[2] * b[0] - a[0] * b[2];
     out[2] = a[0] * b[1] - a[1] * b[0];
 }
 
-PJD_INLINE float Vec3Dot(vec3 a, vec3 b)
+PJD_INLINE float Vec3Dot(const vec3 a, const vec3 b)
 {
     return (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
 }

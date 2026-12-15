@@ -234,7 +234,7 @@ PJD_INLINE void Matrix4CreateMatrixOrthoLH(float w, float h, float zn, float zf,
     out[3][0] = 0;  out[3][1] = 0;  out[3][2] = 0;          out[3][3] = 1;
 }
 
-PJD_INLINE void ClipToScreen(const vec4 clip, int screenWidth, int screenHeight, vec3 out)
+PJD_INLINE void ClipToScreen(const vec4 clip, int screenWidth, int screenHeight, vec4 out)
 {
     float invW = 1.0f / clip[3];
     float x = clip[0] * invW;
