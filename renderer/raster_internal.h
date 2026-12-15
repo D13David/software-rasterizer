@@ -194,7 +194,6 @@ extern struct ThreadPool*    ThreadPool;
 extern RasterContext         Ctx;
 extern struct ExportBuffer*  ExportBuffer;
 extern ScreenTile            TileBins[MAX_TILES];
-extern ScreenTile            MacroTileBins[MAX_MACRO_TILES];
 extern vec2i                 TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
 extern int                   CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
 extern DrawCallState         DrawStates[MAX_DRAWS_PER_FLUSH];

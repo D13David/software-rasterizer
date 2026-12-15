@@ -5,17 +5,18 @@
 #include "common/thread_pool.h"
 #include "common/parallel_for.h"
 
-ScreenTile            TileBins[MAX_TILES];
-ScreenTile            MacroTileBins[MAX_MACRO_TILES];
+struct MacroBinEntry
+{
+    int            TriangleIndex;
+    uint16_t       MinTileX, MinTileY;
+    uint16_t       MaxTileX, MaxTileY;
+};
 
-#define BINNING_MAX_SLICES      128
-#define BINNING_MIN_SLICE_SIZE  512
-
-static int*              MacroBinArena;
-static int*              TileBinArena;
-static std::atomic<int>  TileArenaOffset;
-static std::atomic<bool> BinOverflow;
-static int               SliceOffsets[BINNING_MAX_SLICES][MAX_MACRO_TILES];
+struct MacroTileBin
+{
+    MacroBinEntry* Entries;
+    int            NumTriangles;
+};
 
 struct BinningContext
 {
@@ -25,9 +26,21 @@ struct BinningContext
     int                   SliceSize;
 };
 
+#define BINNING_MAX_SLICES      128
+#define BINNING_MIN_SLICE_SIZE  512
+
+ScreenTile            TileBins[MAX_TILES];
+static MacroTileBin   MacroTileBins[MAX_MACRO_TILES];
+
+static MacroBinEntry*    MacroBinArena;
+static int*              TileBinArena;
+static std::atomic<int>  TileArenaOffset;
+static std::atomic<bool> BinOverflow;
+static int               SliceOffsets[BINNING_MAX_SLICES][MAX_MACRO_TILES];
+
 void TriangleBinningInitialize()
 {
-    MacroBinArena = (int*)VirtualAlloc(NULL, MACRO_BIN_ARENA_ENTRIES * sizeof(int), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    MacroBinArena = (MacroBinEntry*)VirtualAlloc(NULL, MACRO_BIN_ARENA_ENTRIES * sizeof(MacroBinEntry), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     assert(MacroBinArena != NULL);
 
     TileBinArena = (int*)VirtualAlloc(NULL, TILE_BIN_ARENA_ENTRIES * sizeof(int), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -90,17 +103,19 @@ static void BinSliceIntoMacroTiles(const BinningContext* binning, int slice)
         }
 
         int minTileX, minTileY, maxTileX, maxTileY;
-        if (!TileRange(triangle->Setup, MACRO_TILE_WIDTH, MACRO_TILE_HEIGHT, 0, 0, PJD_FB_WIDTH, PJD_FB_HEIGHT, &minTileX, &minTileY, &maxTileX, &maxTileY)) {
+        if (!TileRange(triangle->Setup, TILE_WIDTH, TILE_HEIGHT, 0, 0, PJD_FB_WIDTH, PJD_FB_HEIGHT, &minTileX, &minTileY, &maxTileX, &maxTileY)) {
             continue;
         }
 
-        for (int ty = minTileY; ty <= maxTileY; ++ty)
+        const MacroBinEntry entry = { i, (uint16_t)minTileX, (uint16_t)minTileY, (uint16_t)maxTileX, (uint16_t)maxTileY };
+
+        for (int ty = minTileY / MACRO_TILE_SIZE_IN_TILES; ty <= maxTileY / MACRO_TILE_SIZE_IN_TILES; ++ty)
         {
-            for (int tx = minTileX; tx <= maxTileX; ++tx)
+            for (int tx = minTileX / MACRO_TILE_SIZE_IN_TILES; tx <= maxTileX / MACRO_TILE_SIZE_IN_TILES; ++tx)
             {
                 const int macroTileIndex = ty * MACRO_TILE_COUNT_X + tx;
                 if constexpr (WritePass) {
-                    MacroBinArena[offsets[macroTileIndex]++] = i;
+                    MacroBinArena[offsets[macroTileIndex]++] = entry;
                 } else {
                     ++offsets[macroTileIndex];
                 }
@@ -140,7 +155,7 @@ static bool AllocateMacroTileLists(const BinningContext* binning, int numMacroTi
             }
         }
 
-        MacroTileBins[macroTileIndex].BinnedTriangles = &MacroBinArena[start];
+        MacroTileBins[macroTileIndex].Entries = &MacroBinArena[start];
         MacroTileBins[macroTileIndex].NumTriangles = offset - start;
     }
 
@@ -149,34 +164,29 @@ static bool AllocateMacroTileLists(const BinningContext* binning, int numMacroTi
 
 static void BinMacroTileIntoTiles(size_t id, int macroTileStart, int macroTileEnd, void* context)
 {
-    const BinningContext* binning = (const BinningContext*)context;
-
     for (int macroTileIndex = macroTileStart; macroTileIndex < macroTileEnd; ++macroTileIndex)
     {
-        const ScreenTile& macroTile = MacroTileBins[macroTileIndex];
+        const MacroTileBin& macroTile = MacroTileBins[macroTileIndex];
         if (macroTile.NumTriangles == 0) {
             continue;
         }
 
         const int firstTileX = (macroTileIndex % MACRO_TILE_COUNT_X) * MACRO_TILE_SIZE_IN_TILES;
         const int firstTileY = (macroTileIndex / MACRO_TILE_COUNT_X) * MACRO_TILE_SIZE_IN_TILES;
-
-        const int clipMinX = firstTileX * TILE_WIDTH;
-        const int clipMinY = firstTileY * TILE_HEIGHT;
-        const int clipEndX = min(clipMinX + MACRO_TILE_WIDTH, PJD_FB_WIDTH);
-        const int clipEndY = min(clipMinY + MACRO_TILE_HEIGHT, PJD_FB_HEIGHT);
+        const int lastTileX = firstTileX + MACRO_TILE_SIZE_IN_TILES - 1;
+        const int lastTileY = firstTileY + MACRO_TILE_SIZE_IN_TILES - 1;
 
         // pass 1: cout per micro tile
         int offsets[MACRO_TILE_SIZE_IN_TILES * MACRO_TILE_SIZE_IN_TILES] = {};
 
         for (int i = 0; i < macroTile.NumTriangles; ++i)
         {
-            const TriSetup& setup = binning->Triangles[macroTile.BinnedTriangles[i]].Setup;
+            const MacroBinEntry& entry = macroTile.Entries[i];
 
-            int minTileX, minTileY, maxTileX, maxTileY;
-            if (!TileRange(setup, TILE_WIDTH, TILE_HEIGHT, clipMinX, clipMinY, clipEndX, clipEndY, &minTileX, &minTileY, &maxTileX, &maxTileY)) {
-                continue;
-            }
+            const int minTileX = max((int)entry.MinTileX, firstTileX);
+            const int maxTileX = min((int)entry.MaxTileX, lastTileX);
+            const int minTileY = max((int)entry.MinTileY, firstTileY);
+            const int maxTileY = min((int)entry.MaxTileY, lastTileY);
 
             for (int ty = minTileY; ty <= maxTileY; ++ty)
             {
@@ -221,19 +231,18 @@ static void BinMacroTileIntoTiles(size_t id, int macroTileStart, int macroTileEn
         // pass 2: write, macro tile lists are in submission order so the tile lists are too
         for (int i = 0; i < macroTile.NumTriangles; ++i)
         {
-            const int triangleIndex = macroTile.BinnedTriangles[i];
-            const TriSetup& setup = binning->Triangles[triangleIndex].Setup;
+            const MacroBinEntry& entry = macroTile.Entries[i];
 
-            int minTileX, minTileY, maxTileX, maxTileY;
-            if (!TileRange(setup, TILE_WIDTH, TILE_HEIGHT, clipMinX, clipMinY, clipEndX, clipEndY, &minTileX, &minTileY, &maxTileX, &maxTileY)) {
-                continue;
-            }
+            const int minTileX = max((int)entry.MinTileX, firstTileX);
+            const int maxTileX = min((int)entry.MaxTileX, lastTileX);
+            const int minTileY = max((int)entry.MinTileY, firstTileY);
+            const int maxTileY = min((int)entry.MaxTileY, lastTileY);
 
             for (int ty = minTileY; ty <= maxTileY; ++ty)
             {
                 for (int tx = minTileX; tx <= maxTileX; ++tx)
                 {
-                    TileBinArena[offsets[(ty - firstTileY) * MACRO_TILE_SIZE_IN_TILES + (tx - firstTileX)]++] = triangleIndex;
+                    TileBinArena[offsets[(ty - firstTileY) * MACRO_TILE_SIZE_IN_TILES + (tx - firstTileX)]++] = entry.TriangleIndex;
                 }
             }
         }
