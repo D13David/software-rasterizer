@@ -1,9 +1,13 @@
 #include "renderer/raster.h"
 #include "renderer/raster_internal.h"
 #include "renderer/export_buffer.h"
+#include "renderer/render_stats.h"
 #include "common/profile.h"
 #include "common/thread_pool.h"
 #include "common/parallel_for.h"
+
+#include <bit>
+#include <vector>
 
 struct MacroBinEntry
 {
@@ -26,6 +30,14 @@ struct BinningContext
     int                   SliceSize;
 };
 
+struct TileMasks
+{
+    uint64_t Touched;
+    uint64_t Full;
+};
+
+static_assert(MACRO_TILE_SIZE_IN_TILES* MACRO_TILE_SIZE_IN_TILES <= 64, "tile masks need one bit per micro tile");
+
 #define BINNING_MAX_SLICES      128
 #define BINNING_MIN_SLICE_SIZE  512
 
@@ -33,7 +45,7 @@ ScreenTile            TileBins[MAX_TILES];
 static MacroTileBin   MacroTileBins[MAX_MACRO_TILES];
 
 static MacroBinEntry*    MacroBinArena;
-static int*              TileBinArena;
+static uint32_t*         TileBinArena;
 static std::atomic<int>  TileArenaOffset;
 static std::atomic<bool> BinOverflow;
 static int               SliceOffsets[BINNING_MAX_SLICES][MAX_MACRO_TILES];
@@ -43,7 +55,7 @@ void TriangleBinningInitialize()
     MacroBinArena = (MacroBinEntry*)VirtualAlloc(NULL, MACRO_BIN_ARENA_ENTRIES * sizeof(MacroBinEntry), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     assert(MacroBinArena != NULL);
 
-    TileBinArena = (int*)VirtualAlloc(NULL, TILE_BIN_ARENA_ENTRIES * sizeof(int), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    TileBinArena = (uint32_t*)VirtualAlloc(NULL, TILE_BIN_ARENA_ENTRIES * sizeof(uint32_t), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     assert(TileBinArena != NULL);
 
     for (int i = 0; i < MAX_TILES; ++i) {
@@ -162,8 +174,58 @@ static bool AllocateMacroTileLists(const BinningContext* binning, int numMacroTi
     return true;
 }
 
+static PJD_INLINE int LocalTileIndex(int tileX, int tileY, int firstTileX, int firstTileY)
+{
+    return (tileY - firstTileY) * MACRO_TILE_SIZE_IN_TILES + (tileX - firstTileX);
+}
+
+static TileMasks ClassifyMacroBinEntry(const BinningContext* binning, const MacroBinEntry& entry, int firstTileX, int firstTileY, int* culled)
+{
+    const int minTileX = max((int)entry.MinTileX, firstTileX);
+    const int maxTileX = min((int)entry.MaxTileX, firstTileX + MACRO_TILE_SIZE_IN_TILES - 1);
+    const int minTileY = max((int)entry.MinTileY, firstTileY);
+    const int maxTileY = min((int)entry.MaxTileY, firstTileY + MACRO_TILE_SIZE_IN_TILES - 1);
+
+    TileMasks masks = {};
+
+    if (entry.MinTileX == entry.MaxTileX && entry.MinTileY == entry.MaxTileY)
+    {
+        masks.Touched = 1ull << LocalTileIndex(minTileX, minTileY, firstTileX, firstTileY);
+        return masks;
+    }
+
+    const TriSetup& setup = binning->Triangles[entry.TriangleIndex].Setup;
+
+    for (int ty = minTileY; ty <= maxTileY; ++ty)
+    { 
+        for (int tx = minTileX; tx <= maxTileX; ++tx)
+        {
+            const uint64_t bit = 1ull << LocalTileIndex(tx, ty, firstTileX, firstTileY);
+            switch (ClassifyScreenTile(tx, ty, setup.Edges))
+            {
+            case TileCoverage::TILE_NO_COVERAGE:
+                ++*culled;
+                break;
+            case TileCoverage::TILE_PARTIAL_COVERAGE:
+                masks.Touched |= bit;
+                break;
+            case TileCoverage::TILE_FULL_COVERAGE:
+                masks.Full |= bit;
+                masks.Touched |= bit;
+                break;
+            }
+        }
+    }
+
+    return masks;
+}
+
 static void BinMacroTileIntoTiles(size_t id, int macroTileStart, int macroTileEnd, void* context)
 {
+    const BinningContext* binning = (const BinningContext*)context;
+
+    PJD_THREAD_LOCAL std::vector<TileMasks> entryMasks;
+
     for (int macroTileIndex = macroTileStart; macroTileIndex < macroTileEnd; ++macroTileIndex)
     {
         const MacroTileBin& macroTile = MacroTileBins[macroTileIndex];
@@ -173,29 +235,26 @@ static void BinMacroTileIntoTiles(size_t id, int macroTileStart, int macroTileEn
 
         const int firstTileX = (macroTileIndex % MACRO_TILE_COUNT_X) * MACRO_TILE_SIZE_IN_TILES;
         const int firstTileY = (macroTileIndex / MACRO_TILE_COUNT_X) * MACRO_TILE_SIZE_IN_TILES;
-        const int lastTileX = firstTileX + MACRO_TILE_SIZE_IN_TILES - 1;
-        const int lastTileY = firstTileY + MACRO_TILE_SIZE_IN_TILES - 1;
 
         // pass 1: cout per micro tile
+        if (entryMasks.size() < (size_t)macroTile.NumTriangles) {
+            entryMasks.resize(macroTile.NumTriangles);
+        }
+
         int offsets[MACRO_TILE_SIZE_IN_TILES * MACRO_TILE_SIZE_IN_TILES] = {};
+        int culled = 0;
 
         for (int i = 0; i < macroTile.NumTriangles; ++i)
         {
-            const MacroBinEntry& entry = macroTile.Entries[i];
+            const TileMasks masks = ClassifyMacroBinEntry(binning, macroTile.Entries[i], firstTileX, firstTileY, &culled);
+            entryMasks[i] = masks;
 
-            const int minTileX = max((int)entry.MinTileX, firstTileX);
-            const int maxTileX = min((int)entry.MaxTileX, lastTileX);
-            const int minTileY = max((int)entry.MinTileY, firstTileY);
-            const int maxTileY = min((int)entry.MaxTileY, lastTileY);
-
-            for (int ty = minTileY; ty <= maxTileY; ++ty)
-            {
-                for (int tx = minTileX; tx <= maxTileX; ++tx)
-                {
-                    ++offsets[(ty - firstTileY) * MACRO_TILE_SIZE_IN_TILES + (tx - firstTileX)];
-                }
+            for (uint64_t bits = masks.Touched; bits; bits &= bits - 1) {
+                ++offsets[std::countr_zero(bits)];
             }
         }
+
+        RENDER_STATS_ADD(TilesCulled, culled);
 
         // allocate on block for all micro tiles of this macro tile
         int total = 0;
@@ -231,19 +290,14 @@ static void BinMacroTileIntoTiles(size_t id, int macroTileStart, int macroTileEn
         // pass 2: write, macro tile lists are in submission order so the tile lists are too
         for (int i = 0; i < macroTile.NumTriangles; ++i)
         {
-            const MacroBinEntry& entry = macroTile.Entries[i];
+            const TileMasks masks = entryMasks[i];
+            const uint32_t triangleIndex = (uint32_t)macroTile.Entries[i].TriangleIndex;
 
-            const int minTileX = max((int)entry.MinTileX, firstTileX);
-            const int maxTileX = min((int)entry.MaxTileX, lastTileX);
-            const int minTileY = max((int)entry.MinTileY, firstTileY);
-            const int maxTileY = min((int)entry.MaxTileY, lastTileY);
-
-            for (int ty = minTileY; ty <= maxTileY; ++ty)
+            for (uint64_t bits = masks.Touched; bits; bits &= bits - 1)
             {
-                for (int tx = minTileX; tx <= maxTileX; ++tx)
-                {
-                    TileBinArena[offsets[(ty - firstTileY) * MACRO_TILE_SIZE_IN_TILES + (tx - firstTileX)]++] = entry.TriangleIndex;
-                }
+                const int local = std::countr_zero(bits);
+                const uint32_t full = (masks.Full >> local) & 1 ? TILE_BIN_FULL_COVERAGE : 0u;
+                TileBinArena[offsets[local]++] = triangleIndex | full;
             }
         }
     }

@@ -15,7 +15,7 @@ void SetTextureFilter(TextureFilter filter);
 void SetTextureView(TextureView texture);
 void SetDrawMode(DrawMode drawMode);
 void SetDepthWrite(bool enabled);
-void SetPixelShader(PS shader);
+void SetPixelShader(PS shader, bool canDiscard = false);
 
 void GetViewport(uint32_t* width, uint32_t* height);
 

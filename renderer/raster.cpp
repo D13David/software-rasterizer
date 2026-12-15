@@ -7,6 +7,8 @@
 #include "renderer/export_buffer.h"
 #include "renderer/raster2d.h"
 
+#include <float.h>
+
 #define EXPORT_BUFFER_SIZE (128 * 1024 * 1024)
 
 extern bool ShowPerformanceMetrics;
@@ -46,6 +48,11 @@ void RasterizerInitialize(const RasterizerDesc& init)
     Ctx.DepthWriteEnabled = true;
 
     Ctx.PixelShader = &ShadePixelDefault;
+    Ctx.ShaderCanDiscard = false;
+
+    for (float& zmax : TileZMax) {
+        zmax = FLT_MAX;
+    }
 
     SYSTEM_INFO systemInfo;
     GetSystemInfo(&systemInfo);
@@ -131,9 +138,18 @@ void SetDebugMode(DebugMode mode)
 }
 #endif
 
-void SetPixelShader(PS shader)
+void SetPixelShader(PS shader, bool canDiscard)
 {
-    Ctx.PixelShader = shader != NULL ? shader : ShadePixelDefault;
+    if (shader)
+    {
+        Ctx.PixelShader = shader;
+        Ctx.ShaderCanDiscard = canDiscard;
+    }
+    else 
+    {
+        Ctx.PixelShader = ShadePixelDefault;
+        Ctx.ShaderCanDiscard = false;
+    }
 }
 
 void GetViewport(uint32_t* width, uint32_t* height)
@@ -160,6 +176,10 @@ void Clear(rgba8 color)
     float* depthBuffer = (float*)Ctx.Out.DB;
     for (int i = 0; i < bufferSize; ++i) {
         depthBuffer[i] = 1.0f;
+    }
+
+    for (float& zmax : TileZMax) {
+        zmax = 1.0f;
     }
 }
 
@@ -319,6 +339,7 @@ static uint32_t RecordDrawState(bool parallel)
     state->Filter      = Ctx.Filter;
     state->DrawMode    = Ctx.DrawMode;
     state->DepthWriteEnabled = Ctx.DepthWriteEnabled;
+    state->ShaderCanDiscard = Ctx.ShaderCanDiscard;
 
     PendingParallel |= parallel;
     PendingWireframe |= (Ctx.DrawMode == DrawMode::WIREFRAME);

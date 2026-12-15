@@ -13,6 +13,7 @@ void RenderStatsReset()
     Stats.ZeroAreaTris = 0;
     Stats.TrianglesRendered = 0;
     Stats.TilesCulled = 0;
+    Stats.TilesHiZCulled = 0;
     Stats.TilesFull = 0;
     Stats.TilesPartial = 0;
     Stats.QuadsDepthRejected = 0;
@@ -28,6 +29,7 @@ void RenderStatsDraw(int posX, int posY)
     WriteString(Format("Zero Area Tris: %d", Stats.ZeroAreaTris.load()), posX, offsetY), offsetY += 10;
     WriteString(Format("Tris Rendered: %d", Stats.TrianglesRendered.load()), posX, offsetY), offsetY += 10;
     WriteString(Format("Tiles (Culled): %d", Stats.TilesCulled.load()), posX, offsetY), offsetY += 10;
+    WriteString(Format("Tiles (Hi-Z Culled): %d", Stats.TilesCulled.load()), posX, offsetY), offsetY += 10;
     WriteString(Format("Tiles (Full): %d", Stats.TilesFull.load()), posX, offsetY), offsetY += 10;
     WriteString(Format("Tiles (Partial): %d", Stats.TilesPartial.load()), posX, offsetY), offsetY += 10;
     WriteString(Format("Quads (Depth Rejected): %d", Stats.QuadsDepthRejected.load()), posX, offsetY), offsetY += 10;

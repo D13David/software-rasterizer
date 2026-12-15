@@ -81,6 +81,9 @@ using AtomicInt = std::atomic<int>;
 #define THREAD_GROUP_SIZE_VTRANSFORM  128
 #define THREAD_GROUP_SIZE_RASTERIZE    16
 
+#define TILE_BIN_FULL_COVERAGE         0x80000000u
+#define TILE_BIN_INDEX_MASK            0x7fffffffu
+
 struct RasterContext
 {
     struct {
@@ -94,6 +97,7 @@ struct RasterContext
     TextureView     Texture;
     DrawMode        DrawMode;
     bool            DepthWriteEnabled;
+    bool            ShaderCanDiscard;
 #if PJD_DEBUG_VIEW_ENABLED
     DebugMode       DebugMode;
 #endif
@@ -106,12 +110,20 @@ struct DrawCallState
     TextureFilter   Filter;
     DrawMode        DrawMode;
     bool            DepthWriteEnabled;
+    bool            ShaderCanDiscard;
+};
+
+enum class TileCoverage : uint8_t
+{
+    TILE_PARTIAL_COVERAGE,
+    TILE_FULL_COVERAGE,
+    TILE_NO_COVERAGE
 };
 
 struct ScreenTile
 {
-    int* BinnedTriangles;
-    int  NumTriangles;
+    uint32_t* BinnedTriangles;
+    int       NumTriangles;
 };
 
 struct PJD_ALIGN(64) TriSetup
@@ -194,6 +206,7 @@ extern struct ThreadPool*    ThreadPool;
 extern RasterContext         Ctx;
 extern struct ExportBuffer*  ExportBuffer;
 extern ScreenTile            TileBins[MAX_TILES];
+extern float                 TileZMax[MAX_TILES];
 extern vec2i                 TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
 extern int                   CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
 extern DrawCallState         DrawStates[MAX_DRAWS_PER_FLUSH];
@@ -232,6 +245,41 @@ static PJD_INLINE void ComputeAABB(int x0, int y0, int x1, int y1, int x2, int y
 static PJD_INLINE int EdgeBias(int x1, int y1, int x2, int y2)
 {
     return -((y1 < y2) || (y1 == y2 && x1 > x2));
+}
+
+static TileCoverage ClassifyTile(int tileMinX, int tileMinY, int tileMaxX, int tileMaxY, const int edges[3][3])
+{
+    int allInside = 1;
+    int allOutside = 0;
+
+#define TEST_EDGE(index) do {                           \
+        int A = edges[index][0];                        \
+        int B = edges[index][1];                        \
+        int C = edges[index][2];                        \
+                                                        \
+        int e0 = A * tileMinX + B * tileMinY + C;       \
+        int e1 = A * tileMaxX + B * tileMinY + C;       \
+        int e2 = A * tileMinX + B * tileMaxY + C;       \
+        int e3 = A * tileMaxX + B * tileMaxY + C;       \
+                                                        \
+        allInside &= min(e0, min3(e1, e2, e3)) >= 0;    \
+        allOutside |= max(e0, max3(e1, e2, e3)) < 0;    \
+    } while(0)
+
+    TEST_EDGE(0);
+    TEST_EDGE(1);
+    TEST_EDGE(2);
+
+    assert(!(allOutside && allInside));
+
+    return (TileCoverage)((allOutside << 1) | allInside);
+}
+
+static PJD_INLINE TileCoverage ClassifyScreenTile(int tileX, int tileY, const int edges[3][3])
+{
+    const int minX = (tileX * TILE_WIDTH) << SUBPIXEL_BITS;
+    const int minY = (tileY * TILE_HEIGHT) << SUBPIXEL_BITS;
+    return ClassifyTile(minX, minY, minX + (TILE_WIDTH << SUBPIXEL_BITS), minY + (TILE_HEIGHT << SUBPIXEL_BITS), edges);
 }
 
 static PJD_INLINE bool SetupTriangle(float sx0, float sy0, float sx1, float sy1, float sx2, float sy2, TriSetup* outSetup)

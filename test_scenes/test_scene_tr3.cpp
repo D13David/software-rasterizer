@@ -836,7 +836,7 @@ static void RenderBatches()
         );
     }
 
-    SetPixelShader(ShadePixelAlphaTest);
+    SetPixelShader(ShadePixelAlphaTest, true);
 
     // draw alpha tested
     for (int page = 0; page < TRIANGLE_BUCKETS; ++page)

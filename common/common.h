@@ -18,22 +18,16 @@
 #include <Windows.h>
 
 #if defined(_MSC_VER)
-#   define PJD_INLINE __forceinline
+#   define PJD_INLINE       __forceinline
+#   define PJD_ALIGN(x)    __declspec(align(x))
+#elif defined(__clang__) || defined(__GNUC__)
+#   define PJD_INLINE       inline __attribute__((always_inline))
+#   define PJD_ALIGN(x)    __attribute__((aligned(x)))
 #else
-#   error "compiler not supported"
+#   error "Compiler not supported"
 #endif
 
-#if defined(_MSC_VER)
-#   define PJD_ALIGN(x) __declspec(align(x))
-#else
-#   error "compiler not supported"
-#endif
-
-#if defined(_MSC_VER)
-#   define PJD_THREAD_LOCAL __declspec(thread)
-#else
-#   error "compiler not supported"
-#endif
+#define PJD_THREAD_LOCAL thread_local
 
 #define CONCAT_(a, b) a##b
 #define CONCAT(a, b) CONCAT_(a, b)
@@ -51,7 +45,7 @@ struct Scoped { F f; ~Scoped() { f(); } };
 
 PJD_INLINE const char* Format(const char* fmt, ...)
 {
-    thread_local char buffer[8192];
+    PJD_THREAD_LOCAL char buffer[8192];
     va_list args;
     va_start(args, fmt);
     vsprintf_s(buffer, sizeof(buffer), fmt, args);

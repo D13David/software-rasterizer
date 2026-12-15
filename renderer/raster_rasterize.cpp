@@ -9,12 +9,9 @@
 
 #define I(idx, attr) interpolants[idx].attr
 
-typedef enum TileCoverage : uint8_t
-{
-    TilePartialCoverage = 0,
-    TileFullCoverage    = 1,
-    TileNoCoverage      = 2,
-} TileCoverage;
+#define HIZ_EPSILON 1e-5f
+
+float TileZMax[MAX_TILES];
 
 #if DEBUG_TILE_CLASSIFICATION
 uint8_t* Coverage;
@@ -35,8 +32,8 @@ static void TouchTile(int tileIndex, TileCoverage coverage)
         return;
     }
 
-    if (coverage < Coverage[tileIndex]) {
-        Coverage[tileIndex] = coverage;
+    if ((uint8_t)coverage < Coverage[tileIndex]) {
+        Coverage[tileIndex] = (uint8_t)coverage;
     }
 }
 static void FillTileWithColor(int tileMinX, int tileMinY, int tileMaxX, int tileMaxY, rgba8 color)
@@ -70,10 +67,10 @@ void DebugViewTileCoverage()
         }
 
         rgba8 color = COLOR(1, 0, 0);
-        switch (Coverage[tileIndex])
+        switch ((TileCoverage)Coverage[tileIndex])
         {
-        case TilePartialCoverage: color = COLOR(0, 1, 0); break;
-        case TileFullCoverage: color = COLOR(0, 0, 1); break;
+        case TileCoverage::TILE_PARTIAL_COVERAGE: color = COLOR(0, 1, 0); break;
+        case TileCoverage::TILE_FULL_COVERAGE: color = COLOR(0, 0, 1); break;
         }
         FillTileWithColor(tileMinX, tileMinY, tileMaxX, tileMaxY, color);
     }
@@ -122,34 +119,6 @@ static rgba8 DebugViewMipLevel(float mipLevel)
     return COLOR(mipDebugColor[0], mipDebugColor[1], mipDebugColor[2]);
 }
 #endif
-
-static TileCoverage ClassifyTile(int tileMinX, int tileMinY, int tileMaxX, int tileMaxY, const int edges[3][3])
-{
-    int allInside = 1;
-    int allOutside = 0;
-
-#define TEST_EDGE(index) do {                           \
-        int A = edges[index][0];                        \
-        int B = edges[index][1];                        \
-        int C = edges[index][2];                        \
-                                                        \
-        int e0 = A * tileMinX + B * tileMinY + C;       \
-        int e1 = A * tileMaxX + B * tileMinY + C;       \
-        int e2 = A * tileMinX + B * tileMaxY + C;       \
-        int e3 = A * tileMaxX + B * tileMaxY + C;       \
-                                                        \
-        allInside &= min(e0, min3(e1, e2, e3)) >= 0;    \
-        allOutside |= max(e0, max3(e1, e2, e3)) < 0;    \
-    } while(0)
-
-    TEST_EDGE(0);
-    TEST_EDGE(1);
-    TEST_EDGE(2);
-
-    assert(!(allOutside && allInside));
-
-    return (TileCoverage)((allOutside << 1) | allInside);
-}
 
 static PJD_INLINE rgba8 ShadePixel(const DrawCallState* state, float mipLevel, const Interpolants* interp, bool* discard DEBUG_VIEW_ONLY_ARG(DebugParams params))
 {
@@ -347,10 +316,17 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
     RENDER_STATS_ADD(QuadsShaded, quadsShaded);
 }
 
-static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* state, int tileIndex)
+static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* state, int tileIndex, bool fullCoverage)
 {
     const TriSetup* setup = &triangle->Setup;
     const ExportAttributes* vertices = triangle->Vertex;
+
+    const float minZ = min3(vertices[0].Z, vertices[1].Z, vertices[2].Z);
+    if (minZ > TileZMax[tileIndex] + HIZ_EPSILON)
+    {
+        RENDER_STATS_ADD(TilesHiZCulled, 1);
+        return;
+    }
 
     // clamp bounds to screen tile
     int tileMinX = (tileIndex % TILE_COUNT_X) * TILE_WIDTH;
@@ -358,17 +334,9 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
     int tileMaxX = tileMinX + TILE_WIDTH;
     int tileMaxY = tileMinY + TILE_HEIGHT;
 
-    TileCoverage coverage = ClassifyTile(tileMinX << SUBPIXEL_BITS, tileMinY << SUBPIXEL_BITS, tileMaxX << SUBPIXEL_BITS, tileMaxY << SUBPIXEL_BITS, setup->Edges);
-
 #if DEBUG_TILE_CLASSIFICATION
-    TouchTile(tileIndex, coverage);
+    TouchTile(tileIndex, fullCoverage ? TileCoverage::TILE_FULL_COVERAGE: TileCoverage::TILE_PARTIAL_COVERAGE);
 #endif
-
-    if (coverage == TileNoCoverage)
-    {
-        RENDER_STATS_ADD(TilesCulled, 1);
-        return;
-    }
 
     vec4i bounds;
     bounds[0] = max((int)setup->MinX, tileMinX);
@@ -376,10 +344,18 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
     bounds[2] = min((int)setup->MaxX, tileMaxX);
     bounds[3] = min((int)setup->MaxY, tileMaxY);
 
-    if (coverage == TileFullCoverage)
+    if (fullCoverage)
     {
         RENDER_STATS_ADD(TilesFull, 1);
         RasterizeQuadLinearEdgeIncrement<true>(state, setup, &vertices[0], &vertices[1], &vertices[2], bounds, tileIndex);
+
+#if !ENABLE_CHECKERBOARD_RENDERING
+        if (state->DepthWriteEnabled && !state->ShaderCanDiscard)
+        {
+            const float maxZ = max3(vertices[0].Z, vertices[1].Z, vertices[2].Z);
+            TileZMax[tileIndex] = min(TileZMax[tileIndex], maxZ);
+        }
+#endif
     }
     else
     {
@@ -400,7 +376,8 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
 
         for (int j = 0; j < count; ++j)
         {
-            const ExportTriangle* triangle = (const ExportTriangle*)range->Ptr + tile->BinnedTriangles[j];
+            const uint32_t entry = tile->BinnedTriangles[j];
+            const ExportTriangle* triangle = (const ExportTriangle*)range->Ptr + (entry & TILE_BIN_INDEX_MASK);
 
             const DrawCallState* triangleState = &DrawStates[triangle->DrawIndex];
             if (triangleState != state)
@@ -409,7 +386,7 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
                 CurrentDrawState = triangleState;
             }
 
-            DrawTriangle(triangle, state, i);
+            DrawTriangle(triangle, state, i, (entry & TILE_BIN_FULL_COVERAGE) != 0);
         }
     }
 }

@@ -13,6 +13,7 @@ struct RenderStats
     PJD_ALIGN(16) AtomicInt TrianglesCulled;
     PJD_ALIGN(16) AtomicInt ZeroAreaTris;
     PJD_ALIGN(16) AtomicInt TrianglesRendered;
+    PJD_ALIGN(16) AtomicInt TilesHiZCulled;
     PJD_ALIGN(16) AtomicInt TilesCulled;
     PJD_ALIGN(16) AtomicInt TilesFull;
     PJD_ALIGN(16) AtomicInt TilesPartial;
