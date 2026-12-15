@@ -16,7 +16,6 @@ ThreadPoolHandle    ThreadPool;
 vec2i               TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
 int                 CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
 
-int*                MacroTileSortScratch;
 DrawCallState       DrawStates[MAX_DRAWS_PER_FLUSH];
 PJD_THREAD_LOCAL const DrawCallState* CurrentDrawState;
 
@@ -28,43 +27,6 @@ static uint32_t     NumPendingDraws;
 static bool         PendingParallel;
 static bool         PendingWireframe;
 static bool         FlushInProgress;
-
-static BOOL SetLargePagePrivilege()
-{
-    BOOL ret = TRUE;
-    HANDLE hToken = INVALID_HANDLE_VALUE;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hToken)) {
-        goto fail;
-    }
-
-    TOKEN_PRIVILEGES tp;
-    LUID luid;
-
-    if (!LookupPrivilegeValue(NULL, L"SeLockMemoryPrivilege", &luid)) {
-        goto fail;
-    }
-
-    tp.PrivilegeCount = 1;
-    tp.Privileges[0].Luid = luid;
-    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-
-    if (!AdjustTokenPrivileges(hToken, FALSE, &tp, sizeof(TOKEN_PRIVILEGES), NULL, NULL)) {
-        goto fail;
-    }
-
-    if (GetLastError() == ERROR_NOT_ALL_ASSIGNED) {
-        goto fail;
-    }
-
-    goto cleanup;
-
-fail:
-    ret = FALSE;
-cleanup:
-    if (hToken != INVALID_HANDLE_VALUE) CloseHandle(hToken);
-
-    return ret;
-}
 
 void RasterizerInitialize(const RasterizerDesc& init)
 {
@@ -119,27 +81,7 @@ void RasterizerInitialize(const RasterizerDesc& init)
         }
     }
 
-    SetLargePagePrivilege();
-
-    SIZE_T largePageMinimum = GetLargePageMinimum();
-    int size = Align(MAX_TILES * MAX_TRIS_PER_TILE * sizeof(int), largePageMinimum);
-
-    // FIXME: use a scratchpad allocator to allocate number of binned triangles per tile buffers intead of 
-    //        using a maximum length for each
-    int* tileBinningBuffer = (int*)VirtualAlloc(NULL, size, MEM_RESERVE | MEM_COMMIT | MEM_LARGE_PAGES, PAGE_READWRITE);
-    for (int i = 0; i < MAX_TILES; ++i) {
-        TileBins[i].BinnedTriangles = &tileBinningBuffer[i * MAX_TRIS_PER_TILE];
-        TileBins[i].NumTriangles = 0;
-    }
-
-    tileBinningBuffer = (int*)VirtualAlloc(NULL, MAX_MACRO_TILES * MAX_TRIS_PER_MACRO_TILE * sizeof(int), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    for (int i = 0; i < MAX_MACRO_TILES; ++i) {
-        MacroTileBins[i].BinnedTriangles = &tileBinningBuffer[i * MAX_TRIS_PER_MACRO_TILE];
-        MacroTileBins[i].NumTriangles = 0;
-    }
-
-    MacroTileSortScratch = (int*)VirtualAlloc(NULL, MAX_MACRO_TILES * MAX_TRIS_PER_MACRO_TILE * sizeof(int), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    assert(MacroTileSortScratch != NULL);
+    TriangleBinningInitialize();
 
     NumPendingDraws = 0;
     PendingParallel = false;
@@ -149,9 +91,8 @@ void RasterizerInitialize(const RasterizerDesc& init)
 
 void RasterizerDestroy()
 {
-    VirtualFree(TileBins[0].BinnedTriangles, 0, MEM_RELEASE);
-    VirtualFree(MacroTileBins[0].BinnedTriangles, 0, MEM_RELEASE);
-    VirtualFree(MacroTileSortScratch, 0, MEM_RELEASE);
+    TriangleBinningDestroy();
+
     ThreadPoolDestroy(ThreadPool, ShutdownMode::IMMEDIATE);
 
     for (int i = 0; i < 2; ++i)

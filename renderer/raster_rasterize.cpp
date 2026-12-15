@@ -396,7 +396,7 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
     for (int i = tileIndexStart; i < tileIndexEnd; ++i)
     {
         ScreenTile* tile = &TileBins[i];
-        const int count = tile->NumTriangles.load(std::memory_order_relaxed);
+        const int count = tile->NumTriangles;
 
         for (int j = 0; j < count; ++j)
         {

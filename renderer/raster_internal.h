@@ -43,10 +43,10 @@ using AtomicInt = std::atomic<int>;
 #define TILE_HEIGHT         16
 #endif // ENABLE_TILED_FRAMEBUFFER_LAYOUT
 
-#define MAX_TRIS_PER_TILE   1024
+// binning storage
+#define MACRO_BIN_ARENA_ENTRIES (2 * 1024 * 1024)
 
-// tris per 8x8 tiles
-#define MAX_TRIS_PER_MACRO_TILE 1024
+#define TILE_BIN_ARENA_ENTRIES (8 * 1024 * 1024)
 
 // draws recorded before a flush is forced
 #define MAX_DRAWS_PER_FLUSH 4096
@@ -70,8 +70,9 @@ using AtomicInt = std::atomic<int>;
 #endif
 
 // macro tile definition
-#define MACRO_TILE_WIDTH    (TILE_WIDTH*8)
-#define MACRO_TILE_HEIGHT   (TILE_HEIGHT*8)
+#define MACRO_TILE_SIZE_IN_TILES 8
+#define MACRO_TILE_WIDTH    (TILE_WIDTH * MACRO_TILE_SIZE_IN_TILES)
+#define MACRO_TILE_HEIGHT   (TILE_HEIGHT * MACRO_TILE_SIZE_IN_TILES)
 #define MAX_MACRO_TILES     (ROUND_UP_DIV_INT(1920, MACRO_TILE_WIDTH) * ROUND_UP_DIV_INT(1080, MACRO_TILE_HEIGHT))
 #define MACRO_TILE_COUNT_X  ROUND_UP_DIV_INT(PJD_FB_WIDTH, MACRO_TILE_WIDTH)
 #define MACRO_TILE_COUNT_Y  ROUND_UP_DIV_INT(PJD_FB_HEIGHT, MACRO_TILE_HEIGHT)
@@ -110,7 +111,7 @@ struct DrawCallState
 struct ScreenTile
 {
     int* BinnedTriangles;
-    PJD_ALIGN(64) AtomicInt NumTriangles;
+    int  NumTriangles;
 };
 
 struct PJD_ALIGN(64) TriSetup
@@ -131,8 +132,8 @@ struct ExportAttributes
     float InvW;                // 1 / w     4 byte
     float UOverW;              // u / w     4 byte
     float VOverW;              // v / w     4 byte
-    vec3  Color;               // rgbX     12 byte
-    vec3  Normal;              // xyzX     12 byte
+    vec3  Color;               // rgb      12 byte
+    vec3  Normal;              // xyz      12 byte
 };
 
 struct PJD_ALIGN(64) ExportTriangle
@@ -196,7 +197,6 @@ extern ScreenTile            TileBins[MAX_TILES];
 extern ScreenTile            MacroTileBins[MAX_MACRO_TILES];
 extern vec2i                 TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
 extern int                   CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
-extern int*                  MacroTileSortScratch;
 extern DrawCallState         DrawStates[MAX_DRAWS_PER_FLUSH];
 
 extern PJD_THREAD_LOCAL const DrawCallState* CurrentDrawState;
@@ -284,6 +284,8 @@ void WriteFramebufferDirect(int offset, rgba8 color);
 rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel);
 
 void RunVertexTransform(bool parallelize, int numPrimitives, VertexTransformCommand* command);
+void TriangleBinningInitialize();
+void TriangleBinningDestroy();
 bool RunTriangleBinning(bool parallelize, const struct Range* range);
 void RunRasterizeTriangles(bool parallelize, const struct Range* range);
 
