@@ -2,6 +2,7 @@
 #define PJD_RENDERER_EXPORT_BUFFER_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 typedef struct ExportBuffer* ExportBufferHandle;
 
@@ -11,7 +12,8 @@ typedef struct Range
     size_t      Size;
 } Range;
 
-ExportBufferHandle ExportBufferCreate(size_t capacity, size_t maxRanges);
+size_t ExportBufferMemorySize(size_t capacity, size_t maxRanges);
+ExportBufferHandle ExportBufferCreate(struct Arena* allocator, size_t capacity, size_t maxRanges);
 void ExportBufferDestroy(ExportBufferHandle buffer);
 size_t ExportBufferCapacity(ExportBufferHandle buffer);
 size_t ExportBufferAvailableBytes(ExportBufferHandle buffer);

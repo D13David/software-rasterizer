@@ -1,5 +1,6 @@
 #include "renderer/export_buffer.h"
 #include "common/common.h"
+#include "common/arena_alloc.h"
 #include "renderer/raster.h"
 #include "renderer/raster2d.h"
 
@@ -34,42 +35,46 @@ typedef struct ExportBuffer
     uint8_t     Memory[1];
 } ExportBuffer;
 
-ExportBufferHandle ExportBufferCreate(size_t capacity, size_t maxRegions)
+size_t ExportBufferMemorySize(size_t capacity, size_t maxRanges)
 {
-    if (capacity == 0 || maxRegions == 0) {
+    return ArenaPushSize(sizeof(ExportBuffer) + capacity - 1, 64)
+        + ArenaPushSize(sizeof(RangeInt) * maxRanges, alignof(RangeInt));
+}
+
+ExportBufferHandle ExportBufferCreate(struct Arena* allocator, size_t capacity, size_t maxRanges)
+{
+    if (capacity == 0 || maxRanges == 0) {
         return NULL;
     }
 
-    ExportBuffer* buffer = (ExportBuffer*)malloc(sizeof(ExportBuffer) + capacity - 1);
-    if (!buffer) {
-        goto failed;
+    size_t mark = ArenaMark(allocator);
+
+    ExportBuffer* buffer = (ExportBuffer*)ArenaPush(allocator, sizeof(ExportBuffer) + capacity - 1, 64);
+    RangeInt* ranges = ArenaPushArray<RangeInt>(allocator, maxRanges);
+    if (!buffer || !ranges) 
+    {
+        ArenaPopTo(allocator, mark);
+        return NULL;
     }
 
     buffer->Capacity = capacity;
     buffer->ReservedOffset.store(0, std::memory_order_relaxed);
+    buffer->NextRegionIndex.store(0, std::memory_order_relaxed);
     buffer->PublishedOffset = 0;
-    buffer->MaxRanges = maxRegions;
-    buffer->Ranges = (RangeInt*)malloc(sizeof(RangeInt) * maxRegions);
-    if (!buffer->Ranges) {
-        goto failed;
-    }
+    buffer->PublishedRegionIndex = 0;
+    buffer->MaxRanges = maxRanges;
+    buffer->Ranges = ranges;
 
-    for (size_t i = 0; i < maxRegions; ++i)
+    for (size_t i = 0; i < maxRanges; ++i)
     {
         buffer->Ranges[i].Published.store(true, std::memory_order_relaxed);
         buffer->Ranges[i].Ptr = NULL;
         buffer->Ranges[i].Size = 0;
     }
-    buffer->NextRegionIndex = 0;
-    buffer->PublishedRegionIndex = 0;
 
     InitializeCriticalSection(&buffer->RangeLock);
 
     return buffer;
-
-failed:
-    if (buffer) free(buffer);
-    return NULL;
 }
 
 void ExportBufferDestroy(ExportBufferHandle buffer)
@@ -77,8 +82,7 @@ void ExportBufferDestroy(ExportBufferHandle buffer)
     if (buffer == NULL) {
         return;
     }
-    free(buffer->Ranges);
-    free(buffer);
+    DeleteCriticalSection(&buffer->RangeLock);
 }
 
 const Range* ExportBufferReserve(ExportBufferHandle buffer, size_t size)

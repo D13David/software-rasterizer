@@ -69,7 +69,7 @@ size_t ArenaMark(const Arena* arena)
     return arena->Offset;
 }
 
-void ArnaPopTo(Arena* arena, size_t mark)
+void ArenaPopTo(Arena* arena, size_t mark)
 {
     assert(mark <= arena->Offset);
     arena->Offset = mark;

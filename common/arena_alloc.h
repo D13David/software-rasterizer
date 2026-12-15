@@ -29,7 +29,7 @@ void ArenaDestroy(Arena* arena);
 void* ArenaPush(Arena* arena, size_t size, size_t alignment = ARENA_DEFAULT_ALIGNMENT);
 void* ArenaPushZero(Arena* arena, size_t size, size_t alignment = ARENA_DEFAULT_ALIGNMENT);
 size_t ArenaMark(const Arena* arena);
-void ArnaPopTo(Arena* arena, size_t mark);
+void ArenaPopTo(Arena* arena, size_t mark);
 void ArenaReset(Arena* arena);
 
 PJD_INLINE size_t ArenaPushSize(size_t size, size_t alignment = ARENA_DEFAULT_ALIGNMENT)

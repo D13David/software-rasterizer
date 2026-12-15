@@ -11,6 +11,7 @@
 #include <float.h>
 
 #define EXPORT_BUFFER_SIZE (128 * 1024 * 1024)
+#define EXPORT_BUFFER_MAX_REGIONS (EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8))
 #define THREAD_POOL_MAX_JOBS (1024 * 32)
 
 extern bool ShowPerformanceMetrics;
@@ -43,10 +44,18 @@ static int NumWorkerThreads()
 #endif
 }
 
+static size_t FrameBufferMemorySize()
+{
+    return 2 * ArenaPushSize(FRAME_BUFFER_PIXEL_COUNT * sizeof(uint32_t), 64)
+        + ArenaPushSize(FRAME_BUFFER_PIXEL_COUNT * sizeof(float), 64);
+}
+
 // this holds every subsystem that whats to consume space with arena allocator in persistence memory
 static size_t EnginePersistenceMemorySize(int numThreads)
 {
-    return BinningMemorySize();
+    return BinningMemorySize()
+        + ExportBufferMemorySize(EXPORT_BUFFER_SIZE, EXPORT_BUFFER_MAX_REGIONS)
+        + FrameBufferMemorySize();
 }
 
 void RasterizerInitialize(const RasterizerDesc& init)
@@ -84,15 +93,16 @@ void RasterizerInitialize(const RasterizerDesc& init)
     assert(ThreadPool != NULL);
 
     size_t maxRegions = EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8);
-    ExportBuffer = ExportBufferCreate(EXPORT_BUFFER_SIZE, maxRegions);
+    ExportBuffer = ExportBufferCreate(persistentMemory, EXPORT_BUFFER_SIZE, maxRegions);
+    assert(ExportBuffer != NULL);
 
     Frame = 0;
     for (int i = 0; i < 2; ++i) {
-        ColorBuffer[i] = (uint32_t*)_aligned_malloc(FRAME_BUFFER_PIXEL_COUNT * sizeof(uint32_t), 64);
+        ColorBuffer[i] = ArenaPushArray<uint32_t>(persistentMemory, FRAME_BUFFER_PIXEL_COUNT, 64);
         assert(ColorBuffer[i] != NULL);
     }
 
-    DepthBuffer = (float*)_aligned_malloc(FRAME_BUFFER_PIXEL_COUNT * sizeof(float), 64);
+    DepthBuffer = ArenaPushArray<float>(persistentMemory, FRAME_BUFFER_PIXEL_COUNT, 64);
     assert(DepthBuffer != NULL);
     Ctx.Out.DB = DepthBuffer;
 
@@ -121,12 +131,10 @@ void RasterizerDestroy()
     ThreadPoolDestroy(ThreadPool, ShutdownMode::IMMEDIATE);
     ThreadPool = NULL;
 
-    for (int i = 0; i < 2; ++i)
-    {
-        _aligned_free(ColorBuffer[i]);
-        ColorBuffer[i] = NULL;
-    }
-    _aligned_free(DepthBuffer);
+    ExportBufferDestroy(ExportBuffer);
+    ExportBuffer = NULL;
+
+    ColorBuffer[0] = ColorBuffer[1] = NULL;
     DepthBuffer = NULL;
 
     ResourcesDestroy();
