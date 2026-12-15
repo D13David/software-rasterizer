@@ -9,7 +9,8 @@ enum class ShutdownMode
     IMMEDIATE
 };
 
-ThreadPoolHandle ThreadPoolCreate(int numWorkers, int maxJobs);
+size_t ThreadPoolMemorySize(int numWorkers, int maxJobs);
+ThreadPoolHandle ThreadPoolCreate(struct Arena* allocator, int numWorkers, int maxJobs);
 void ThreadPoolDestroy(ThreadPoolHandle pool, ShutdownMode mode);
 void ThreadPoolWaitForJobs(ThreadPoolHandle pool);
 int ThreadPoolAddJob(ThreadPoolHandle pool, void (*proc)(size_t, void*), void* arg);

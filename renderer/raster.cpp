@@ -55,7 +55,8 @@ static size_t EnginePersistenceMemorySize(int numThreads)
 {
     return BinningMemorySize()
         + ExportBufferMemorySize(EXPORT_BUFFER_SIZE, EXPORT_BUFFER_MAX_REGIONS)
-        + FrameBufferMemorySize();
+        + FrameBufferMemorySize()
+        + ThreadPoolMemorySize(numThreads, THREAD_POOL_MAX_JOBS);
 }
 
 void RasterizerInitialize(const RasterizerDesc& init)
@@ -89,7 +90,7 @@ void RasterizerInitialize(const RasterizerDesc& init)
     CHECKED(ResourcesInitialize(init.Memory, EnginePersistenceMemorySize(numThreads)));
     Arena* persistentMemory = ResourcesGetMemory(Lifetime::PERSISTENT);
 
-    ThreadPool = ThreadPoolCreate(numThreads, THREAD_POOL_MAX_JOBS);
+    ThreadPool = ThreadPoolCreate(persistentMemory, numThreads, THREAD_POOL_MAX_JOBS);
     assert(ThreadPool != NULL);
 
     size_t maxRegions = EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8);

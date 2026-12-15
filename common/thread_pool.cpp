@@ -1,9 +1,9 @@
 #include "common/thread_pool.h"
 #include "common/common.h"
+#include "common/arena_alloc.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
-#include <malloc.h>
 
 typedef struct Job
 {
@@ -40,7 +40,14 @@ typedef struct ThreadPool
 
 static DWORD WINAPI ThreadProc(LPVOID);
 
-ThreadPoolHandle ThreadPoolCreate(int numWorkers, int maxJobs)
+size_t ThreadPoolMemorySize(int numWorkers, int maxJobs)
+{
+    return ArenaPushSize(sizeof(ThreadPool))
+        + ArenaPushSize(sizeof(Worker) * numWorkers)
+        + ArenaPushSize(sizeof(Job) * maxJobs);
+}
+
+ThreadPoolHandle ThreadPoolCreate(Arena* allocator, int numWorkers, int maxJobs)
 {
     int threadsCreated = 0;
 
@@ -48,8 +55,10 @@ ThreadPoolHandle ThreadPoolCreate(int numWorkers, int maxJobs)
         return NULL;
     }
 
+    size_t mark = ArenaMark(allocator);
+
     // create thread pool
-    ThreadPool* pool = (ThreadPool*)calloc(1, sizeof(ThreadPool));
+    ThreadPool* pool = (ThreadPool*)ArenaPushZero(allocator, sizeof(ThreadPool));
     if (pool == NULL) {
         goto failed;
     }
@@ -59,13 +68,13 @@ ThreadPoolHandle ThreadPoolCreate(int numWorkers, int maxJobs)
     pool->WorkersActive = 0;
 
     // initialize worker threads
-    pool->Workers = (Worker*)calloc(numWorkers, sizeof(Worker));
+    pool->Workers = (Worker*)ArenaPushZero(allocator, sizeof(Worker) * numWorkers);
     if (pool->Workers == NULL) {
         goto failed;
     }
 
     // initialize job queue
-    pool->Buffer = malloc(sizeof(Job) * maxJobs);
+    pool->Buffer = ArenaPush(allocator, sizeof(Job) * maxJobs);
     if (!pool->Buffer) {
         goto failed;
     }
@@ -112,12 +121,10 @@ ThreadPoolHandle ThreadPoolCreate(int numWorkers, int maxJobs)
     return pool;
 
 failed:
-    if (pool != NULL)
-    {
-        if (pool->Workers) free(pool->Workers);
-        if (pool->Buffer) free(pool->Buffer);
-        free(pool);
+    if (pool != NULL) {
+        DeleteCriticalSection(&pool->QueueLock);
     }
+    ArenaPopTo(allocator, mark);
 
     return NULL;
 }
@@ -143,9 +150,6 @@ void ThreadPoolDestroy(ThreadPoolHandle pool, ShutdownMode mode)
     }
 
     DeleteCriticalSection(&pool->QueueLock);
-    free(pool->Workers);
-    free(pool->Buffer);
-    free(pool);
 }
 
 void ThreadPoolWaitForJobs(ThreadPoolHandle pool)
