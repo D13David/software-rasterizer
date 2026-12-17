@@ -56,7 +56,8 @@ static size_t EnginePersistenceMemorySize(int numThreads)
     return BinningMemorySize()
         + ExportBufferMemorySize(EXPORT_BUFFER_SIZE, EXPORT_BUFFER_MAX_REGIONS)
         + FrameBufferMemorySize()
-        + ThreadPoolMemorySize(numThreads, THREAD_POOL_MAX_JOBS);
+        + ThreadPoolMemorySize(numThreads, THREAD_POOL_MAX_JOBS)
+        + TexturesBuiltinMemorySize();
 }
 
 void RasterizerInitialize(const RasterizerDesc& init)
@@ -119,6 +120,9 @@ void RasterizerInitialize(const RasterizerDesc& init)
 
     TriangleBinningInitialize(persistentMemory);
 
+    CHECKED(TexturesCreateBuiltins());
+    TextureResolve(TextureGetCheckerboard(), &Ctx.Texture);
+
     NumPendingDraws = 0;
     PendingParallel = false;
     PendingWireframe = false;
@@ -146,9 +150,12 @@ void SetTextureFilter(TextureFilter filter)
     Ctx.Filter = filter;
 }
 
-void SetTextureView(TextureView texture)
+void SetTexture(TextureHandle texture)
 {
-    Ctx.Texture = texture;
+    if (!TextureResolve(texture, &Ctx.Texture))
+    {
+        TextureResolve(TextureGetCheckerboard(), &Ctx.Texture);
+    }
 }
 
 void SetDrawMode(DrawMode drawMode)
@@ -382,16 +389,21 @@ void BeginFrame()
     ResourcesRelease(Lifetime::FRAME);
 }
 
-void DrawTriangleList(const void* data, const uint32_t* indices, const InputElementDescriptor* elements, int numInputElements, int numPrimitives, mat4 ProjectionMatrix, bool parallel)
+void DrawTriangleList(BufferHandle vertexBuffer, BufferHandle indexBuffer, const InputElementDescriptor* elements, int numInputElements, int numPrimitives, mat4 ProjectionMatrix, bool parallel)
 {
-    if (numPrimitives <= 0) {
+    const void* vertices = BufferGetData(vertexBuffer);
+    const uint32_t* indices = (const uint32_t*)BufferGetData(indexBuffer);
+
+    if (numPrimitives <= 0 || vertices == NULL || indices == NULL) {
         return;
     }
+
+    assert((size_t)numPrimitives * 3 * sizeof(uint32_t) <= BufferGetSize(indexBuffer));
 
     VertexTransformSpillover spilloverBuffer;
 
     VertexTransformCommand command = {
-        .Data = data,
+        .Data = vertices,
         .Indices = indices,
         .Elements = elements,
         .NumInputElements = numInputElements,

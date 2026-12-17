@@ -2,12 +2,12 @@
 #include "renderer/raster.h"
 #include "shared.h"
 #include "renderer/mesh.h"
-#include "uarch_loader.h"
+#include "test_scenes/uarch_loader.h"
 #include "renderer/texture_loader.h"
 
 #if PJD_ACTIVE_SCENE == TEST_SCENE_UNREAL
 
-Mesh* Gmesh[10];
+MeshHandle Gmesh[10];
 int numMeshes;
 
 bool SceneInitialize()
@@ -31,9 +31,13 @@ bool SceneInitialize()
             { "GasBagM", "./meshes/textures/GasBag2.tga" },
             { NULL, NULL }
         };
-        for (numMeshes = 0; loadInfos[numMeshes].name; ++numMeshes) {
-            if (LoadMeshFromArchive(archive, loadInfos[numMeshes].name, &Gmesh[numMeshes])) {
-                Gmesh[numMeshes]->Surfaces[0].Texture = TextureLoadFromFile(loadInfos[numMeshes].skin);
+        for (int i = 0; loadInfos[numMeshes].name; ++i) 
+        {
+            MeshHandle mesh = LoadMeshFromArchive(archive, loadInfos[i].name, Lifetime::SCENE);
+            if (MeshIsValid(mesh)) 
+            {
+                MeshSetSurfaceTexture(mesh, 0, TextureLoadFromFile(Lifetime::SCENE, loadInfos[i].skin));
+                Gmesh[numMeshes++] = mesh;
             }
         }
         CloseArchive(archive);
@@ -51,9 +55,10 @@ void SceneDestroy()
     for (int i = 0; i < numMeshes; ++i) {
         MeshDestroy(Gmesh[i]);
     }
+    numMeshes = 0;
 }
 
-static void DrawMesh(Mesh* mesh, float tx, float ty, float tz)
+static void DrawMesh(MeshHandle mesh, float tx, float ty, float tz)
 {
     PROFILE_AUTO("DrawMesh");
 
@@ -83,40 +88,13 @@ static void DrawMesh(Mesh* mesh, float tx, float ty, float tz)
     mat4 WorldViewProj;
     Matrix4Mul(WorldMat, ProjectionMat, WorldViewProj);
 
-    for (int i = 0; i < mesh->NumSurfaces; ++i)
+    MeshDraw(mesh, WorldViewProj, true);
+
+    if (WireFrameOverlay)
     {
-        const Surface* surface = &mesh->Surfaces[i];
-
-        SetTextureView(surface->Texture);
-
-        DrawTriangleList
-        (
-            mesh->NumAnimSeqs == 0 ? mesh->VertexBuffer : mesh->FrameCache,
-            surface->IndexBuffer,
-            mesh->InputDesc,
-            mesh->NumInputElements,
-            surface->NumPrimitives,
-            WorldViewProj,
-            true
-        );
-
-        if (WireFrameOverlay)
-        {
-            SetDrawMode(DrawMode::WIREFRAME);
-
-            DrawTriangleList
-            (
-                mesh->NumAnimSeqs == 0 ? mesh->VertexBuffer : mesh->FrameCache,
-                surface->IndexBuffer,
-                mesh->InputDesc,
-                mesh->NumInputElements,
-                surface->NumPrimitives,
-                WorldViewProj,
-                true
-            );
-
-            SetDrawMode(DrawMode::SOLID);
-        }
+        SetDrawMode(DrawMode::WIREFRAME);
+        MeshDraw(mesh, WorldViewProj, true);
+        SetDrawMode(DrawMode::SOLID);
     }
 }
 
@@ -130,8 +108,8 @@ void SceneRenderFrame()
 
         for (int i = 0; i < numMeshes; ++i)
         {
-            auto anim = MeshFindAnimSequence(Gmesh[i], "Walk");
-            if (!anim) {
+            int anim = MeshFindAnimSequence(Gmesh[i], "Walk");
+            if (anim < 0) {
                 anim = MeshFindAnimSequence(Gmesh[i], "Float");
             }
             MeshUpdateFrame(Gmesh[i], anim, frame);

@@ -84,6 +84,15 @@ using AtomicInt = std::atomic<int>;
 #define TILE_BIN_FULL_COVERAGE         0x80000000u
 #define TILE_BIN_INDEX_MASK            0x7fffffffu
 
+struct TextureView
+{
+    int         Width;
+    int         Height;
+    uint32_t    MipLevels;
+    void*       Data;
+    size_t*     MipOffsets;
+};
+
 struct RasterContext
 {
     struct {

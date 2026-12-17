@@ -17,12 +17,6 @@ struct Arena
     size_t      Peak;
 };
 
-struct ArenaScope
-{
-    Arena* Target;
-    size_t Mark;
-};
-
 bool ArenaCreate(Arena* arena, const char* name, size_t capacity);
 void ArenaDestroy(Arena* arena);
 
@@ -42,5 +36,21 @@ T* ArenaPushArray(Arena* arena, size_t count, size_t alignment = alignof(T) > AR
 {
     return (T*)ArenaPush(arena, sizeof(T) * count, alignment);
 }
+
+struct ArenaScope
+{
+    Arena* Target;
+    size_t Mark;
+
+    explicit ArenaScope(Arena* allocator)
+        : Target(allocator), Mark(ArenaMark(allocator))
+    {}
+    ~ArenaScope()
+    {
+        ArenaPopTo(Target, Mark);
+    }
+    ArenaScope(const ArenaScope&) = delete;
+    ArenaScope& operator=(const ArenaScope&) = delete;
+};
 
 #endif // PJD_COMMON_ARENA_ALLOC_H

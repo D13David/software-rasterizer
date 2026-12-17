@@ -2,13 +2,7 @@
 #define PJD_RENDERER_MESH_H
 
 #include "renderer/raster_types.h"
-
-struct Surface
-{
-    uint32_t*   IndexBuffer;
-    uint16_t    NumPrimitives;
-    TextureView Texture;
-};
+#include "math/mathlib.h"
 
 struct MeshAnimSeq
 {
@@ -18,27 +12,38 @@ struct MeshAnimSeq
     float       Rate;
 };
 
-struct Mesh 
+struct MeshSurfaceDesc
 {
-    void*        VertexBuffer;
-    uint32_t     NumVertices;
-    Surface*     Surfaces;
-    uint16_t     NumSurfaces;
-    MeshAnimSeq* AnimSeqs;
-    uint16_t     NumAnimSeqs;
-
-    // FIXME: detach this from mesh
-    InputElementDescriptor InputDesc[3];
-    int          NumInputElements;
-
-    uint32_t     NumVertsPerFrame;
-    void*        FrameCache;
+    BufferHandle  IndexBuffer;
+    uint32_t      NumPrimitives;
+    TextureHandle Texture;
 };
 
-Mesh* MeshCreate(uint8_t vertexSize, uint32_t numVertices, uint32_t numSurfaces);
-void MeshDestroy(Mesh* mesh);
-const MeshAnimSeq* MeshFindAnimSequence(Mesh* mesh, const char* name);
-void MeshUpdateFrame(Mesh* mesh, const MeshAnimSeq* anim, float frame);
-void MeshUpdateFrameBlendAnims(Mesh* mesh, const MeshAnimSeq* anim1, const MeshAnimSeq* anim2, int frame1, int frame2, float blendFactor);
+struct MeshDesc
+{
+    BufferHandle  VertexBuffer;
+    uint32_t      NumVertices;
+    uint32_t      NumVertsPerFrame;
+
+    const InputElementDescriptor* InputElements;
+    int NumInputElements;
+
+    const MeshSurfaceDesc* Surfaces;
+    int NumSurfaces;
+
+    const MeshAnimSeq* AnimSeqs;
+    int NumAnimSeqs;
+};
+
+MeshHandle MeshCreate(Lifetime lifetime, const MeshDesc& desc);
+
+void MeshSetSurfaceTexture(MeshHandle mesh, int surface, TextureHandle texture);
+
+int MeshFindAnimSequence(MeshHandle mesh, const char* name);
+
+void MeshUpdateFrame(MeshHandle mesh, int anim, float frame);
+void MeshUpdateFrameBlendAnims(MeshHandle mesh, int anim1, int anim2, int frame1, int frame2, float blendFactor);
+
+void MeshDraw(MeshHandle mesh, mat4 worldViewProj, bool parallel);
 
 #endif // PJD_RENDERER_MESH_H

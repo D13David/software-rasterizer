@@ -55,4 +55,16 @@ PJD_INLINE const char* Format(const char* fmt, ...)
 
 #define Trace(fmt, ...) OutputDebugStringA(Format(fmt, __VA_ARGS__))
 
+template<class T, size_t N>
+PJD_INLINE constexpr auto ArraySize(T(&arr)[N]) noexcept {
+    return N;
+}
+
+#define PJD_ARRAY_SIZE(arr) ArraySize(arr)
+
+#define PJD_MACRO_GET(_1, _2, _3, _4, _5, NAME, ...) NAME
+
+#define PJD_MACRO_DISPATCH(macro, ...) \
+    PJD_MACRO_GET(__VA_ARGS__, macro##_5, macro##_4, macro##_3, macro##_2, macro##_1)(__VA_ARGS__)
+
 #endif // PJD_COMMON_COMMON_H

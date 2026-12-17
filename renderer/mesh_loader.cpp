@@ -1,6 +1,7 @@
 #include "renderer/mesh_loader.h"
 #include "renderer/texture_loader.h"
 #include "renderer/mesh.h"
+#include "renderer/resources.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -73,131 +74,92 @@ static void CalcNormal(float N[3], float v0[3], float v1[3], float v2[3]) {
     }
 }
 
-int MeshGenerateTriangle(Mesh** outputMesh)
+static const InputElementDescriptor PosUvLayout[] =
 {
-    const int vertexSize = sizeof(vec3) + sizeof(vec2);
-    Mesh* mesh = MeshCreate(vertexSize, 3, 1);
-    assert(mesh != NULL);
-    assert(mesh->Surfaces != NULL);
+    { InputElementType::POSITION, 0, InputElementFormat::FLOAT3, 0,  0 },
+    { InputElementType::TEXCOORD, 0, InputElementFormat::FLOAT2, 0, 12 }
+};
+static const int PosUvLayoutCount = PJD_ARRAY_SIZE(PosUvLayout);
+static const int PosUvVertexSize  = sizeof(vec3) + sizeof(vec2);
 
-    *outputMesh = mesh;
+static MeshHandle CreateSingleSurfaceMesh(Lifetime lifetime, BufferHandle vertices, uint32_t numVertices, BufferHandle indices, uint32_t numPrimitives, TextureHandle texture)
+{
+    if (!BufferIsValid(vertices) || !BufferIsValid(indices))
+    {
+        BufferDestroy(vertices);
+        BufferDestroy(indices);
+        return MeshHandle::INVALID;
+    }
 
-    mesh->InputDesc[0].Type = InputElementType::POSITION;
-    mesh->InputDesc[0].Format = InputElementFormat::FLOAT3;
-    mesh->InputDesc[0].Offset = 0;
-    mesh->InputDesc[1].Type = InputElementType::TEXCOORD;
-    mesh->InputDesc[1].Format = InputElementFormat::FLOAT2;
-    mesh->InputDesc[1].Offset = mesh->InputDesc[0].Offset + 12; // color float3
-    mesh->NumInputElements = 2;
+    MeshSurfaceDesc surface =
+    {
+        .IndexBuffer = indices,
+        .NumPrimitives = numPrimitives,
+        .Texture = texture
+    };
 
-    size_t stride = vertexSize / sizeof(float);
-    float* vb = (float*)mesh->VertexBuffer;
+    MeshDesc desc =
+    {
+        .VertexBuffer = vertices,
+        .NumVertices = numVertices,
+        .InputElements = PosUvLayout,
+        .NumInputElements = PosUvLayoutCount,
+        .Surfaces = &surface,
+        .NumSurfaces = 1
+    };
 
-    vb[0 * stride + 0] =  0;
-    vb[0 * stride + 1] =  1;
-    vb[0 * stride + 2] =  0;
-    vb[0 * stride + 3] = 0.5;
-    vb[0 * stride + 4] = 0;
+    MeshHandle handle = MeshCreate(lifetime, desc);
+    if (!MeshIsValid(handle))
+    {
+        BufferDestroy(vertices);
+        BufferDestroy(indices);
+    }
 
-    vb[1 * stride + 0] =  1;
-    vb[1 * stride + 1] = -1;
-    vb[1 * stride + 2] =  0;
-    vb[1 * stride + 3] = 1;
-    vb[1 * stride + 4] = 1;
-
-    vb[2 * stride + 0] = -1;
-    vb[2 * stride + 1] = -1;
-    vb[2 * stride + 2] =  0;
-    vb[2 * stride + 3] = 0;
-    vb[2 * stride + 4] = 1;
-
-    uint32_t* indices = (uint32_t*)malloc(3 * sizeof(uint32_t));
-    assert(indices != NULL);
-    indices[0] = 0;
-    indices[1] = 1;
-    indices[2] = 2;
-
-    mesh->Surfaces[0].IndexBuffer = indices;
-    mesh->Surfaces[0].Texture = TextureCreateCheckerboard();
-    mesh->Surfaces[0].NumPrimitives = 1;
-
-    return 1;
+    return handle;
 }
 
-int MeshGenerateQuad(Mesh** outputMesh, float width, float height)
+MeshHandle MeshGenerateTriangle(Lifetime lifetime)
 {
-    const int vertexSize = sizeof(vec3) + sizeof(vec2);
-    Mesh* mesh = MeshCreate(vertexSize, 4, 1);
-    assert(mesh != NULL);
-    assert(mesh->Surfaces != NULL);
+    const float vertices[] =
+    {
+         0.0f,  1.0f, 0.0f, 0.5f, 0.0f,
+         1.0f, -1.0f, 0.0f, 1.0f, 1.0f,
+        -1.0f, -1.0f, 0.0f, 0.0f, 1.0f
+    };
+    const uint32_t indices[] = { 0, 1, 2 };
 
-    *outputMesh = mesh;
+    return CreateSingleSurfaceMesh(lifetime, BufferCreate(lifetime, sizeof(vertices), vertices), PJD_ARRAY_SIZE(vertices),
+        BufferCreate(lifetime, sizeof(indices), indices), 1, TextureGetCheckerboard());
+}
 
-    mesh->InputDesc[0].Type = InputElementType::POSITION;
-    mesh->InputDesc[0].Format = InputElementFormat::FLOAT3;
-    mesh->InputDesc[0].Offset = 0;
-
-    mesh->InputDesc[1].Type = InputElementType::TEXCOORD;
-    mesh->InputDesc[1].Format = InputElementFormat::FLOAT2;
-    mesh->InputDesc[1].Offset = 12;
-
-    mesh->NumInputElements = 2;
-
-    size_t stride = vertexSize / sizeof(float);
-    float* vb = (float*)mesh->VertexBuffer;
-
+MeshHandle MeshGenerateQuad(Lifetime lifetime, float width, float height)
+{
     float hw = width * 0.5f;
     float hh = height * 0.5f;
-
-    // --- Aspect-preserving UV scale ---
     float uScale = 1.0f;
     float vScale = 1.0f;
 
-    if (width > height)
+    if (width > height) {
         uScale = width / height;
-    else
+    } 
+    else {
         vScale = height / width;
+    }
 
-    // Top-left
-    vb[0 * stride + 0] = -hw;
-    vb[0 * stride + 1] = hh;
-    vb[0 * stride + 2] = 0.0f;
-    vb[0 * stride + 3] = 0.0f;
-    vb[0 * stride + 4] = 0.0f;
+    const float vertices[] =
+    {
+        -hw,  hh, 0.0f, 0.0f, 0.0f,
+         hw,  hh, 0.0f, uScale, 0.0f,
+         hw, -hh, 0.0f, uScale, vScale,
+        -hw, -hh, 0.0f, 0.0f, vScale
+    };
+    const uint32_t indices[] = { 0, 1, 2, 0, 2, 3 };
 
-    // Top-right
-    vb[1 * stride + 0] = hw;
-    vb[1 * stride + 1] = hh;
-    vb[1 * stride + 2] = 0.0f;
-    vb[1 * stride + 3] = uScale;
-    vb[1 * stride + 4] = 0.0f;
-
-    // Bottom-right
-    vb[2 * stride + 0] = hw;
-    vb[2 * stride + 1] = -hh;
-    vb[2 * stride + 2] = 0.0f;
-    vb[2 * stride + 3] = uScale;
-    vb[2 * stride + 4] = vScale;
-
-    // Bottom-left
-    vb[3 * stride + 0] = -hw;
-    vb[3 * stride + 1] = -hh;
-    vb[3 * stride + 2] = 0.0f;
-    vb[3 * stride + 3] = 0.0f;
-    vb[3 * stride + 4] = vScale;
-
-    uint32_t* indices = (uint32_t*)malloc(6 * sizeof(uint32_t));
-    indices[0] = 0; indices[1] = 1; indices[2] = 2;
-    indices[3] = 0; indices[4] = 2; indices[5] = 3;
-
-    mesh->Surfaces[0].IndexBuffer = indices;
-    mesh->Surfaces[0].Texture = TextureCreateCheckerboard();
-    mesh->Surfaces[0].NumPrimitives = 2;
-
-    return 1;
+    return CreateSingleSurfaceMesh(lifetime, BufferCreate(lifetime, sizeof(vertices), vertices), PJD_ARRAY_SIZE(vertices),
+        BufferCreate(lifetime, sizeof(indices), indices), 2, TextureGetCheckerboard());
 }
 
-int MeshLoadFromFile(const char* filename, Mesh** outputMesh)
+MeshHandle MeshLoadFromFile(Lifetime lifetime, const char* filename)
 {
     tinyobj_attrib_t attrib;
     tinyobj_shape_t* shapes = NULL;
@@ -206,40 +168,24 @@ int MeshLoadFromFile(const char* filename, Mesh** outputMesh)
     size_t num_materials;
 
     unsigned int flags = TINYOBJ_FLAG_TRIANGULATE;
-    int ret =
-        tinyobj_parse_obj(&attrib, &shapes, &num_shapes, &materials,
-            &num_materials, filename, get_file_data, NULL, flags);
+    int ret = tinyobj_parse_obj(&attrib, &shapes, &num_shapes, &materials, &num_materials, filename, get_file_data, NULL, flags);
     if (ret != TINYOBJ_SUCCESS) {
-        return 0;
+        return MeshHandle::INVALID;
     }
 
-    const int vertexSize = sizeof(vec3) + sizeof(vec2);
-    Mesh* mesh = MeshCreate(vertexSize, 
-                            attrib.num_vertices,
-                            1);
-    assert(mesh != NULL);
-    assert(mesh->Surfaces != NULL);
+    BufferHandle vertexBuffer = BufferCreate(lifetime, (size_t)PosUvVertexSize * attrib.num_vertices);
+    BufferHandle indexBuffer = BufferCreate(lifetime, (size_t)attrib.num_face_num_verts * 3 * sizeof(uint32_t));
 
-    *outputMesh = mesh;
-
-    mesh->InputDesc[0].Type = InputElementType::POSITION;
-    mesh->InputDesc[0].Format = InputElementFormat::FLOAT3;
-    mesh->InputDesc[0].Offset = 0;
-    mesh->InputDesc[1].Type = InputElementType::TEXCOORD;
-    mesh->InputDesc[1].Format = InputElementFormat::FLOAT2;
-    mesh->InputDesc[1].Offset = mesh->InputDesc[0].Offset + 12; // color float3
-    mesh->NumInputElements = 2;
-
-    mesh->Surfaces[0].IndexBuffer = (uint32_t*)malloc(attrib.num_face_num_verts * 3 * sizeof(uint32_t));
-    mesh->Surfaces[0].NumPrimitives = attrib.num_face_num_verts;
-
+    TextureHandle texture;
     if (num_materials >= 1) {
-        mesh->Surfaces[0].Texture = TextureLoadFromFile(materials[0].diffuse_texname);
+        texture = TextureLoadFromFile(lifetime, materials[0].diffuse_texname);
     }
+
+    uint8_t* vertexBufferStart = (uint8_t*)BufferGetData(vertexBuffer);
+    uint32_t* indices = (uint32_t*)BufferGetData(indexBuffer);
 
     size_t face_offset = 0;
-    uint8_t* vertexBufferStart = (uint8_t*)mesh->VertexBuffer;
-    for (unsigned int i = 0; i < attrib.num_face_num_verts; ++i)
+    for (unsigned int i = 0; vertexBufferStart && indices&& i < attrib.num_face_num_verts; ++i)
     {
         assert(attrib.face_num_verts[i] % 3 == 0);
 
@@ -247,9 +193,9 @@ int MeshLoadFromFile(const char* filename, Mesh** outputMesh)
         {
             tinyobj_vertex_index_t index = attrib.faces[face_offset + j];
 
-            mesh->Surfaces[0].IndexBuffer[face_offset + j] = index.v_idx;
+            indices[face_offset + j] = index.v_idx;
 
-            float* vertex = (float*)&vertexBufferStart[index.v_idx * vertexSize];
+            float* vertex = (float*)&vertexBufferStart[index.v_idx * PosUvVertexSize];
 
             // pos
             *vertex++ = attrib.vertices[3 * index.v_idx + 0];
@@ -273,9 +219,11 @@ int MeshLoadFromFile(const char* filename, Mesh** outputMesh)
         face_offset += attrib.face_num_verts[i];
     }
 
+    MeshHandle mesh = CreateSingleSurfaceMesh(lifetime, vertexBuffer, attrib.num_vertices, indexBuffer, attrib.num_face_num_verts, texture);
+
     tinyobj_attrib_free(&attrib);
     tinyobj_shapes_free(shapes, num_shapes);
     tinyobj_materials_free(materials, num_materials);
 
-    return 1;
+    return mesh;
 }

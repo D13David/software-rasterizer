@@ -4,6 +4,7 @@
 #include "common/common.h"
 #include "renderer/raster_common.h"
 #include "renderer/input_stream.h"
+#include "renderer/resources.h"
 #include "math/mathlib.h"
 
 typedef rgba8 (*PS)(float mipLevel, const Interpolants* interp, bool* discard);
@@ -12,7 +13,7 @@ void RasterizerInitialize(const RasterizerDesc& init);
 void RasterizerDestroy();
 
 void SetTextureFilter(TextureFilter filter);
-void SetTextureView(TextureView texture);
+void SetTexture(TextureHandle texture);
 void SetDrawMode(DrawMode drawMode);
 void SetDepthWrite(bool enabled);
 void SetPixelShader(PS shader, bool canDiscard = false);
@@ -22,7 +23,7 @@ void GetViewport(uint32_t* width, uint32_t* height);
 void BeginFrame();
 
 void Clear(rgba8 color);
-void DrawTriangleList(const void* data, const uint32_t* indices, const InputElementDescriptor* elements, int numInputElements, int numPrimitives, mat4 proj, bool parallel);
+void DrawTriangleList(BufferHandle vertexBuffer, BufferHandle indexBuffer, const InputElementDescriptor* elements, int numInputElements, int numPrimitives, mat4 proj, bool parallel);
 
 void FlushDraws();
 

@@ -1,72 +1,138 @@
 #include "renderer/mesh.h"
 #include "renderer/raster.h"
+#include "renderer/resources_internal.h"
+#include "common/handle_pool.h"
 
-Mesh* MeshCreate(uint8_t vertexSize, uint32_t numVertices, uint32_t numSurfaces)
+#define MESH_MAX_INPUT_ELEMENTS 3
+
+struct MeshSlot
 {
-    Mesh* mesh = (Mesh*)calloc(1, sizeof(Mesh));
-    if (mesh == NULL) {
-        return NULL;
+    BufferHandle           VertexBuffer;
+    BufferHandle           FrameBuffer;
+    uint32_t               NumVertices;
+    uint32_t               NumVertsPerFrame;
+    InputElementDescriptor InputElements[MESH_MAX_INPUT_ELEMENTS];
+    int                    NumInputElements;
+    MeshSurfaceDesc*       Surfaces;
+    int                    NumSurfaces;
+    MeshAnimSeq*           AnimSeqs;
+    int                    NumAnimSeqs;
+    Lifetime               Lifetime;
+};
+
+static void DestroySlot(MeshHandle mesh, MeshSlot* slot)
+{
+    BufferDestroy(slot->VertexBuffer);
+    BufferDestroy(slot->FrameBuffer);
+
+    for (int i = 0; i < slot->NumSurfaces; ++i) {
+        BufferDestroy(slot->Surfaces[i].IndexBuffer);
     }
-
-    mesh->VertexBuffer = malloc(vertexSize * numVertices);
-    assert(mesh->VertexBuffer);
-    mesh->NumVertices = numVertices;
-
-    mesh->Surfaces = (Surface*)calloc(numSurfaces, sizeof(Surface));
-    assert(mesh->Surfaces);
-    mesh->NumSurfaces = numSurfaces;
-
-    mesh->AnimSeqs = NULL;
-    mesh->NumAnimSeqs = 0;
-
-    return mesh;
 }
 
-void MeshDestroy(Mesh* mesh)
+PJD_DEFINE_POOL(Mesh, MAX_MESHES, &DestroySlot);
+
+template<typename T>
+static bool CopyArray(Arena* allocator, const T* src, int count, T** dst)
 {
-    if (mesh == NULL) {
+    assert(src != NULL && dst != NULL);
+
+    *dst = NULL;
+    if (count == 0) {
+        return true;
+    }
+
+    *dst = ArenaPushArray<T>(allocator, count);
+    if (*dst == NULL) {
+        return false;
+    }
+
+    memcpy(*dst, src, count * sizeof(T));
+    
+    return true;
+}
+
+MeshHandle MeshCreate(Lifetime lifetime, const MeshDesc& desc)
+{
+    assert(desc.NumInputElements <= MESH_MAX_INPUT_ELEMENTS);
+
+    Arena* allocator = ResourcesGetMemory(lifetime);
+    size_t mark = ArenaMark(allocator);
+
+    MeshSurfaceDesc* surfaces;
+    MeshAnimSeq* animSeqs;
+    if (!CopyArray(allocator, desc.Surfaces, desc.NumSurfaces, &surfaces) ||
+        !CopyArray(allocator, desc.AnimSeqs, desc.NumAnimSeqs, &animSeqs))
+    {
+        return MeshHandle::INVALID;
+    }
+
+    MeshSlot* mesh;
+    MeshHandle handle = MeshPool.Allocate(&mesh);
+    if (handle == MeshHandle::INVALID) 
+    {
+        Trace("mesh pool full (%d meshes)\n", MAX_MESHES);
+        ArenaPopTo(allocator, mark);
+        return handle;
+    }
+
+    mesh->VertexBuffer = desc.VertexBuffer;
+    mesh->NumVertices = desc.NumVertices;
+    mesh->NumVertsPerFrame = desc.NumVertsPerFrame;
+    memcpy(mesh->InputElements, desc.InputElements, desc.NumInputElements * sizeof(InputElementDescriptor));
+    mesh->NumInputElements = desc.NumInputElements;
+    mesh->Surfaces = surfaces;
+    mesh->NumSurfaces = desc.NumSurfaces;
+    mesh->AnimSeqs = animSeqs;
+    mesh->NumAnimSeqs = desc.NumAnimSeqs;
+    mesh->Lifetime = lifetime;
+
+    return handle;
+}
+
+void MeshSetSurfaceTexture(MeshHandle mesh, int surface, TextureHandle texture)
+{
+    MeshSlot* slot = MeshPool.Get(mesh);
+    if (slot && surface >= 0 && surface < slot->NumSurfaces) {
+        slot->Surfaces[surface].Texture = texture;
+    }
+}
+
+int MeshFindAnimSequence(MeshHandle mesh, const char* name)
+{
+    MeshSlot* slot = MeshPool.Get(mesh);
+    if (slot == NULL) {
+        return -1;
+    }
+
+    for (int i = 0; i < slot->NumAnimSeqs; ++i)
+    {
+        if (!strcmp(slot->AnimSeqs[i].Name, name)) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+static void UpdateFramesExplicite(MeshSlot* slot, int frameOffset1, int frameOffset2, float blendFactor)
+{
+    size_t vertexSize = InputStreamStride(slot->InputElements, slot->NumInputElements);
+
+    BufferDestroy(slot->FrameBuffer);
+    slot->FrameBuffer = BufferCreate(Lifetime::FRAME, slot->NumVertsPerFrame * vertexSize);
+
+    float* target = (float*)BufferGetData(slot->FrameBuffer);
+    if (target == NULL) {
         return;
     }
 
-    if (mesh->VertexBuffer) free(mesh->VertexBuffer);
-    if (mesh->Surfaces)
-    {
-        for (int i = 0; i < mesh->NumSurfaces; ++i) {
-            free(mesh->Surfaces[i].IndexBuffer);
-        }
-    }
-    if (mesh->AnimSeqs) free(mesh->AnimSeqs);
-    if (mesh->FrameCache) free(mesh->FrameCache);
+    const uint8_t* vertices = (const uint8_t*)BufferGetData(slot->VertexBuffer);
+    float* uvReference = (float*)vertices;
+    float* frame1Start = (float*)(vertices + (frameOffset1 * vertexSize));
+    float* frame2Start = (float*)(vertices + (frameOffset2 * vertexSize));
 
-    free(mesh);
-}
-
-const MeshAnimSeq* MeshFindAnimSequence(Mesh* mesh, const char* name)
-{
-    for (int i = 0; i < mesh->NumAnimSeqs; ++i)
-    {
-        if (!strcmp(mesh->AnimSeqs[i].Name, name)) {
-            return &mesh->AnimSeqs[i];
-        }
-    }
-    return NULL;
-}
-
-static void UpdateFramesExplicite(Mesh* mesh, int frameOffset1, int frameOffset2, float blendFactor)
-{
-    size_t vertexSize = InputStreamStride(mesh->InputDesc, mesh->NumInputElements);
-
-    float* uvReference = (float*)mesh->VertexBuffer;
-    float* frame1Start = (float*)((uint8_t*)mesh->VertexBuffer + (frameOffset1 * vertexSize));
-    float* frame2Start = (float*)((uint8_t*)mesh->VertexBuffer + (frameOffset2 * vertexSize));
-
-    if (!mesh->FrameCache) {
-        mesh->FrameCache = malloc(mesh->NumVertsPerFrame * vertexSize);
-    }
-    float* target = (float*)mesh->FrameCache;
-    assert(target != NULL);
-
-    for (uint32_t i = 0; i < mesh->NumVertsPerFrame; ++i)
+    for (uint32_t i = 0; i < slot->NumVertsPerFrame; ++i)
     {
         // FIXME: proper lookup, this assumes position location
         float x1, y1, z1, x2, y2, z2;
@@ -86,17 +152,47 @@ static void UpdateFramesExplicite(Mesh* mesh, int frameOffset1, int frameOffset2
     }
 }
 
-void MeshUpdateFrame(Mesh* mesh, const MeshAnimSeq* anim, float frame)
+void MeshUpdateFrame(MeshHandle mesh, int anim, float frame)
 {
+    MeshSlot* slot = MeshPool.Get(mesh);
+    if (slot == NULL || anim < 0 || anim >= slot->NumAnimSeqs) {
+        return;
+    }
+
+    const MeshAnimSeq* seq = &slot->AnimSeqs[anim];
     int firstFrame = (int)frame;
-    int offset1 = (anim->StartFrame + ((firstFrame + 0) % anim->NumFrames)) * mesh->NumVertsPerFrame;
-    int offset2 = (anim->StartFrame + ((firstFrame + 1) % anim->NumFrames)) * mesh->NumVertsPerFrame;
-    UpdateFramesExplicite(mesh, offset1, offset2, frame - firstFrame);
+    int offset1 = (seq->StartFrame + ((firstFrame + 0) % seq->NumFrames)) * slot->NumVertsPerFrame;
+    int offset2 = (seq->StartFrame + ((firstFrame + 1) % seq->NumFrames)) * slot->NumVertsPerFrame;
+    UpdateFramesExplicite(slot, offset1, offset2, frame - firstFrame);
 }
 
-void MeshUpdateFrameBlendAnims(Mesh* mesh, const MeshAnimSeq* anim1, const MeshAnimSeq* anim2, int frame1, int frame2, float blendFactor)
+void MeshUpdateFrameBlendAnims(MeshHandle mesh, int anim1, int anim2, int frame1, int frame2, float blendFactor)
 {
-    int offset1 = (anim1->StartFrame + (frame1 % anim1->NumFrames)) * mesh->NumVertsPerFrame;
-    int offset2 = (anim2->StartFrame + (frame2 % anim2->NumFrames)) * mesh->NumVertsPerFrame;
-    UpdateFramesExplicite(mesh, offset1, offset2, blendFactor);
+    MeshSlot* slot = MeshPool.Get(mesh);
+    if (slot == NULL || anim1 < 0 || anim1 >= slot->NumAnimSeqs || anim2 < 0 || anim2 >= slot->NumAnimSeqs) {
+        return;
+    }
+
+    const MeshAnimSeq* seq1 = &slot->AnimSeqs[anim1];
+    const MeshAnimSeq* seq2 = &slot->AnimSeqs[anim2];
+    int offset1 = (seq1->StartFrame + (frame1 % seq1->NumFrames)) * slot->NumVertsPerFrame;
+    int offset2 = (seq2->StartFrame + (frame2 % seq2->NumFrames)) * slot->NumVertsPerFrame;
+    UpdateFramesExplicite(slot, offset1, offset2, blendFactor);
+}
+
+void MeshDraw(MeshHandle mesh, mat4 worldViewProj, bool parallel)
+{
+    MeshSlot* slot = MeshPool.Get(mesh);
+    if (slot == NULL) {
+        return;
+    }
+
+    BufferHandle vertices = BufferIsValid(slot->FrameBuffer) ? slot->FrameBuffer : slot->VertexBuffer;
+
+    for (int i = 0; i < slot->NumSurfaces; ++i)
+    {
+        const MeshSurfaceDesc* surface = &slot->Surfaces[i];
+        SetTexture(surface->Texture);
+        DrawTriangleList(vertices, surface->IndexBuffer, slot->InputElements, slot->NumInputElements, surface->NumPrimitives, worldViewProj, parallel);
+    }
 }

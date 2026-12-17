@@ -1,9 +1,7 @@
 #ifndef PJD_UARCH_LOADER_H
 #define PJD_UARCH_LOADER_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+#include "renderer/raster_types.h"
 
 typedef struct Archive* ArchiveHandle;
 
@@ -13,10 +11,6 @@ void DumpExportTable(ArchiveHandle archive, const char* className);
 const struct ExportEntry* FindExportByName(ArchiveHandle archive, const char* name, const char* className);
 
 // class loaders
-int LoadMeshFromArchive(ArchiveHandle archive, const char* name, struct Mesh** outMesh);
-
-#ifdef __cplusplus
-}
-#endif
+MeshHandle LoadMeshFromArchive(ArchiveHandle archive, const char* name, Lifetime lifetime);
 
 #endif // PJD_UARCH_LOADER_H

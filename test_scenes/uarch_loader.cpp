@@ -1,6 +1,7 @@
-#include "uarch_loader.h"
+#include "test_scenes/uarch_loader.h"
 #include "common/common.h"
 #include "renderer/mesh.h"
+#include "renderer/resources.h"
 #include "math/mathlib.h"
 
 // Reference - https://web.archive.org/web/20130208140651/http://hyper.dnsalias.net/infobase/archive/unrealtech/Packages.htm
@@ -70,6 +71,7 @@ typedef struct Archive
     ImportEntry*    ImportTable;
     ExportEntry*    ExportTable;
     FILE*           FilePointer;
+    size_t          ScratchMark;
 } Archive;
 
 Archive ArchivePool[MAX_ARCHIVES];
@@ -202,6 +204,10 @@ ArchiveHandle OpenArchive(const char* filename)
     }
 
     archive->FilePointer = fp;
+    archive->ScratchMark = ArenaMark(ResourcesGetScratchMemory());
+    archive->NameTable = NULL;
+    archive->ImportTable = NULL;
+    archive->ExportTable = NULL;
 
     if (fread(&archive->Header, sizeof(UArchHeader), 1, fp) != 1) {
         goto error;
@@ -213,8 +219,10 @@ ArchiveHandle OpenArchive(const char* filename)
 
     if (archive->Header.NameTable.Count > 0)
     {
-        archive->NameTable = (NameEntry*)calloc(sizeof(NameEntry), archive->Header.NameTable.Count);
-        assert(archive->NameTable != NULL);
+        archive->NameTable = (NameEntry*)ArenaPushZero(ResourcesGetScratchMemory(), sizeof(NameEntry) * archive->Header.NameTable.Count);
+        if (archive->NameTable == NULL) {
+            goto error;
+        }
 
         fseek(fp, archive->Header.NameTable.Offset, SEEK_SET);
 
@@ -227,8 +235,10 @@ ArchiveHandle OpenArchive(const char* filename)
 
     if (archive->Header.ImportTable.Count > 0)
     {
-        archive->ImportTable = (ImportEntry*)calloc(sizeof(ImportEntry), archive->Header.ImportTable.Count + 1);
-        assert(archive->ImportTable != NULL);
+        archive->ImportTable = (ImportEntry*)ArenaPushZero(ResourcesGetScratchMemory(), sizeof(ImportEntry) * (archive->Header.ImportTable.Count + 1));
+        if (archive->ImportTable == NULL) {
+            goto error;
+        }
 
         fseek(fp, archive->Header.ImportTable.Offset, SEEK_SET);
 
@@ -244,8 +254,10 @@ ArchiveHandle OpenArchive(const char* filename)
 
     if (archive->Header.ExportTable.Count > 0)
     {
-        archive->ExportTable = (ExportEntry*)calloc(sizeof(ExportEntry), archive->Header.ExportTable.Count);
-        assert(archive->ExportTable != NULL);
+        archive->ExportTable = (ExportEntry*)ArenaPushZero(ResourcesGetScratchMemory(), sizeof(ExportEntry) * archive->Header.ExportTable.Count);
+        if (archive->ExportTable == NULL) {
+            goto error;
+        }
 
         ExportEntry* prev = NULL;
         for (int i = archive->Header.ExportTable.Count - 1; i >= 0; --i)
@@ -276,6 +288,7 @@ ArchiveHandle OpenArchive(const char* filename)
 error:
     if (fp) fclose(fp);
     if (archive) {
+        ArenaPopTo(ResourcesGetScratchMemory(), archive->ScratchMark);
         archive->FilePointer = NULL;
         archive = NULL;
     }
@@ -289,9 +302,10 @@ void CloseArchive(ArchiveHandle handle)
         return;
     }
 
-    free(handle->NameTable);
-    free(handle->ImportTable);
-    free(handle->ExportTable);
+    ArenaPopTo(ResourcesGetScratchMemory(), handle->ScratchMark);
+    handle->NameTable = NULL;
+    handle->ImportTable = NULL;
+    handle->ExportTable = NULL;
 
     if (handle->FilePointer) {
         fclose(handle->FilePointer);
@@ -336,12 +350,14 @@ const struct ExportEntry* FindExportByName(ArchiveHandle archive, const char* na
     return NULL;
 }
 
-int LoadMeshFromArchive(ArchiveHandle archive, const char* name, Mesh** outMesh)
+MeshHandle LoadMeshFromArchive(ArchiveHandle archive, const char* name, Lifetime lifetime)
 {
     const ExportEntry* Export = FindExportByName(archive, name, "Mesh");
     if (!Export) {
-        return 0;
+        return MeshHandle::INVALID;
     }
+
+    ArenaScope scratchMem(ResourcesGetScratchMemory());
 
     fseek(archive->FilePointer, Export->SerialOffset, SEEK_SET);
 
@@ -365,8 +381,10 @@ int LoadMeshFromArchive(ArchiveHandle archive, const char* name, Mesh** outMesh)
 
     int numVertices = ReadCompactIndex(archive->FilePointer);
     
-    float* vertexBuffer = (float*)malloc(vertexSize * numVertices);
-    assert(vertexBuffer);
+    float* vertexBuffer = (float*)ArenaPush(scratchMem.Target, vertexSize * numVertices);
+    if (!vertexBuffer) {
+        return MeshHandle::INVALID;
+    }
 
     // load vertice for all keyframes into a buffer. we can't load directly to our mesh because
     // we have to split vertices with different tex-coords
@@ -401,14 +419,17 @@ int LoadMeshFromArchive(ArchiveHandle archive, const char* name, Mesh** outMesh)
     } VertexMapEntry;
 
     const int mapSize = numTriangles * 6;
-    VertexMapEntry* map = (VertexMapEntry*)calloc(mapSize, sizeof(VertexMapEntry));
-    assert(map);
+    VertexMapEntry* map = (VertexMapEntry*)ArenaPushZero(scratchMem.Target, mapSize * sizeof(VertexMapEntry));
+    uint16_t* reverseRemap = (uint16_t*)ArenaPush(scratchMem.Target, numTriangles * 3 * sizeof(uint16_t));
 
-    uint16_t* reverseRemap = (uint16_t*)malloc(numTriangles * 3 * sizeof(uint16_t));
-    assert(reverseRemap);
+    BufferHandle indexBufferHandle = BufferCreate(lifetime, numTriangles * 3 * sizeof(uint32_t));
+    uint32_t* indexBuffer = (uint32_t*)BufferGetData(indexBufferHandle);
 
-    uint32_t* indexBuffer = (uint32_t*)malloc(numTriangles * 3 * sizeof(uint32_t));
-    assert(indexBuffer);
+    if (map == NULL || indexBuffer == NULL || reverseRemap == NULL)
+    {
+        BufferDestroy(indexBufferHandle);
+        return MeshHandle::INVALID;
+    }
 
     uint32_t newVertexCount = 0;
     uint32_t* indexPtr = indexBuffer;
@@ -458,8 +479,12 @@ int LoadMeshFromArchive(ArchiveHandle archive, const char* name, Mesh** outMesh)
     // read anim sequences ----------------------------------------------------------------------
     int numAnimSequences = ReadCompactIndex(archive->FilePointer);
 
-    MeshAnimSeq* animSeqs = (MeshAnimSeq*)malloc(numAnimSequences * sizeof(MeshAnimSeq));
-    assert(animSeqs);
+    MeshAnimSeq* animSeqs = (MeshAnimSeq*)ArenaPush(scratchMem.Target, numAnimSequences * sizeof(MeshAnimSeq));
+    if (!animSeqs && numAnimSequences > 0)
+    {
+        BufferDestroy(indexBufferHandle);
+        return MeshHandle::INVALID;
+    }
 
     for (int i = 0; i < numAnimSequences; ++i)
     {
@@ -499,25 +524,17 @@ int LoadMeshFromArchive(ArchiveHandle archive, const char* name, Mesh** outMesh)
     uint32_t oldNumVertsPerFrame = Read<uint32_t>(archive->FilePointer);
     uint32_t totalFrames = numVertices / oldNumVertsPerFrame;
 
-    // create mesh
-    Mesh* mesh = MeshCreate(vertexSize, newVertexCount * totalFrames, 1);
-    *outMesh = mesh;
-
-    // position (float3)
-    mesh->InputDesc[0].Type = InputElementType::POSITION;
-    mesh->InputDesc[0].Format = InputElementFormat::FLOAT3;
-    mesh->InputDesc[0].Offset = 0;
-
-    // texcoord (float2)
-    mesh->InputDesc[1].Type = InputElementType::TEXCOORD;
-    mesh->InputDesc[1].Format = InputElementFormat::FLOAT2;
-    mesh->InputDesc[1].Offset = mesh->InputDesc[0].Offset + 12;
-    mesh->NumInputElements = 2;
+    BufferHandle vertexBufferHandle = BufferCreate(lifetime, (size_t)vertexSize * newVertexCount * totalFrames);
+    if (!BufferIsValid(vertexBufferHandle))
+    {
+        BufferDestroy(indexBufferHandle);
+        return MeshHandle::INVALID;
+    }
 
     // recreate keyframe buffer
     float* oldVB = vertexBuffer;
 
-    float* newVB = (float*)mesh->VertexBuffer;
+    float* newVB = (float*)BufferGetData(vertexBufferHandle);
 
     for (uint32_t frame = 0; frame < totalFrames; ++frame)
     {
@@ -552,17 +569,37 @@ int LoadMeshFromArchive(ArchiveHandle archive, const char* name, Mesh** outMesh)
         }
     }
 
-    mesh->Surfaces[0].IndexBuffer = indexBuffer;
-    mesh->Surfaces[0].NumPrimitives = numTriangles;
+    const InputElementDescriptor inputElements[] =
+    {
+        { InputElementType::POSITION, 0, InputElementFormat::FLOAT3, 0,  0 },
+        { InputElementType::TEXCOORD, 0, InputElementFormat::FLOAT2, 0, 12 }
+    };
 
-    mesh->AnimSeqs = animSeqs;
-    mesh->NumAnimSeqs = numAnimSequences;
+    MeshSurfaceDesc surface =
+    {
+        .IndexBuffer = indexBufferHandle,
+        .NumPrimitives = (uint32_t)numTriangles,
+    };
 
-    mesh->NumVertsPerFrame = newVertexCount;
+    MeshDesc desc =
+    {
+        .VertexBuffer = vertexBufferHandle,
+        .NumVertices = newVertexCount * totalFrames,
+        .NumVertsPerFrame = newVertexCount,
+        .InputElements = inputElements,
+        .NumInputElements = PJD_ARRAY_SIZE(inputElements),
+        .Surfaces = &surface,
+        .NumSurfaces = 1,
+        .AnimSeqs = animSeqs,
+        .NumAnimSeqs = numAnimSequences
+    };
 
-    free(vertexBuffer);
-    free(map);
-    free(reverseRemap);
+    MeshHandle mesh = MeshCreate(lifetime, desc);
+    if (mesh == MeshHandle::INVALID)
+    {
+        BufferDestroy(vertexBufferHandle);
+        BufferDestroy(indexBufferHandle);
+    }
 
-    return 1;
+    return mesh;
 }

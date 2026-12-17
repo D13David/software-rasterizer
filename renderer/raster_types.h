@@ -2,6 +2,11 @@
 #define PJD_RENDERER_RASTER_TYPES_H
 
 #include "common/common.h"
+#include "common/handle_pool.h"
+
+PJD_DEFINE_HANDLE(Texture)
+PJD_DEFINE_HANDLE(Buffer)
+PJD_DEFINE_HANDLE(Mesh)
 
 struct ModeDesc
 {
@@ -63,15 +68,6 @@ enum class TextureFilter
 {
     NEAREST,
     UNREAL
-};
-
-struct TextureView
-{
-    int         Width;
-    int         Height;
-    uint32_t    MipLevels;
-    void*       Data;
-    size_t*     MipOffsets;
 };
 
 enum class DrawMode

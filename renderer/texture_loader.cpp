@@ -1,12 +1,28 @@
-#include "texture_loader.h"
+#include "renderer/texture_loader.h"
+#include "renderer/raster.h"
+#include "renderer/raster_internal.h"
+#include "renderer/resources_internal.h"
 #include "common/common.h"
+#include "common/handle_pool.h"
 #include "math/mathlib_common.h"
 
+#define STBIR_MALLOC(size, user_data) ((void)(user_data), ArenaPush(ResourcesGetScratchMemory(), (size)))
+#define STBIR_FREE(ptr, user_data)    ((void)(user_data), (void)(ptr))
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include "external/stb_image_resize2.h"
 
-TextureView GNullTexture;
-TextureView GCheckerBoardTexture;
+struct TextureSlot
+{
+    TextureView View;
+    Lifetime    Lifetime;
+};
+
+#define CHECKERBOARD_SIZE 1024
+#define CHECKERBOARD_CHECK_SIZE 64
+
+PJD_DEFINE_POOL(Texture, MAX_TEXTURES);
+
+static TextureHandle Checkerboard;
 
 #pragma pack(push, 1)
 
@@ -64,7 +80,10 @@ static bool LoadTextureFromFileTGA(const char* filename, int& width, int& height
     }
 
     size = header.width * header.height * sizeof(uint32_t);
-    dataBGRA = (uint8_t*)malloc(size);
+    dataBGRA = ArenaPush(ResourcesGetScratchMemory(), size);
+    if (!dataBGRA) {
+        goto fail;
+    }
 
     if (header.bitsperpixel == 32)
     {
@@ -104,35 +123,11 @@ static bool LoadTextureFromFileTGA(const char* filename, int& width, int& height
 
 fail:
     result = false;
-    if (dataBGRA) {
-        free(dataBGRA);
-        dataBGRA = NULL;
-    }
+    dataBGRA = NULL;
 cleanup:
     if (fp) fclose(fp);
 
     return result;
-}
-
-void ImageWriteTga(const char* filename, uint32_t width, uint32_t height, uint8_t* dataRGRA, uint8_t dataChannels /*= 4*/, uint8_t fileChannels /*= 3*/)
-{
-    FILE* fp = NULL;
-    fopen_s(&fp, filename, "wb");
-    if (fp == NULL) return;
-
-    uint8_t header[18] = { 0,0,2,0,0,0,0,0,0,0,0,0, (uint8_t)(width % 256), (uint8_t)(width / 256), (uint8_t)(height % 256), (uint8_t)(height / 256), (uint8_t)(fileChannels * 8), 0x20 };
-    fwrite(&header, 18, 1, fp);
-
-    for (uint32_t i = 0; i < width * height; i++)
-    {
-        uint8_t pixel[4];
-        memcpy(pixel, &dataRGRA[i * dataChannels], dataChannels);
-        for (uint32_t b = 0; b < fileChannels; b++)
-        {
-            fputc(pixel[b % dataChannels], fp);
-        }
-    }
-    fclose(fp);
 }
 
 static uint32_t ComputeMipMapSize(uint32_t width, uint32_t height, uint32_t bpp, uint32_t minDimension, uint32_t* maxLevels)
@@ -173,7 +168,7 @@ static rgba8 mipLevelDebugValues[20] = {
     COLOR(0.25, 0.25, 0.25),  // Dark Gray
 };
 
-static void GenerateMipMaps(uint8_t* data, TextureView& texture, bool generateMips = true)
+static bool GenerateMipMaps(Arena* allocator, uint8_t* data, TextureView& texture, bool generateMips = true)
 {
     assert(texture.Data == NULL && "texture already initialized...");
 
@@ -182,11 +177,13 @@ static void GenerateMipMaps(uint8_t* data, TextureView& texture, bool generateMi
     uint32_t maxMipMapLevels;
     size_t bufferSize = ComputeMipMapSize(texture.Width, texture.Height, 4, minDimension, &maxMipMapLevels);
 
-    texture.MipOffsets = (size_t*)calloc(maxMipMapLevels, sizeof(size_t));
-    assert(texture.MipOffsets!= NULL);
-
-    uint8_t* buffer = (uint8_t*)malloc(bufferSize);
-    assert(buffer != NULL);
+    texture.MipOffsets = ArenaPushArray<size_t>(allocator, maxMipMapLevels);
+    
+    uint8_t* buffer = (uint8_t*)ArenaPush(allocator, bufferSize, 64);
+    
+    if (texture.MipOffsets == NULL || buffer == NULL) {
+        return false;
+    }
 
     int w = texture.Width;
     int h = texture.Height;
@@ -217,13 +214,17 @@ static void GenerateMipMaps(uint8_t* data, TextureView& texture, bool generateMi
 
     texture.MipLevels = maxMipMapLevels;
     texture.Data = buffer;
+
+    return true;
 }
 
-static bool GenerateCheckerboardTexture(TextureView* texture, int width, int height, int checkSize)
+static TextureHandle CreateCheckerboard(Lifetime lifetime, int width, int height, int checkSize)
 {
-    rgba8* buffer = (rgba8*)malloc(width * height * sizeof(rgba8));
+    ArenaScope scratch(ResourcesGetScratchMemory());
+
+    rgba8* buffer = ArenaPushArray<rgba8>(scratch.Target, width * height);
     if (!buffer) {
-        return false;
+        return TextureHandle::INVALID;
     }
 
     for (int y = 0; y < height; ++y)
@@ -237,80 +238,131 @@ static bool GenerateCheckerboardTexture(TextureView* texture, int width, int hei
         }
     }
 
-    texture->Width = width;
-    texture->Height = height;
-    
-    GenerateMipMaps((uint8_t*)buffer, *texture);
+    return TextureCreateFromMemory(lifetime, buffer, width, height, true);
+}
 
-    free(buffer);
+TextureHandle TextureGetCheckerboard()
+{
+    return Checkerboard;
+}
+
+TextureHandle TextureCreateColor(Lifetime lifetime, rgba8 color)
+{
+    const int size = 32;
+    rgba8 buffer[size * size];
+
+    for (int i = 0; i < PJD_ARRAY_SIZE(buffer); ++i) {
+        buffer[i] = color;
+    }
+
+    return TextureCreateFromMemory(lifetime, buffer, size, size, true);
+}
+
+TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int width, int height, bool generateMips /*= true*/)
+{
+    ArenaScope scope(ResourcesGetScratchMemory());
+
+    TextureView view = 
+    {
+        .Width  = width,
+        .Height = height
+    };
+
+    Arena* allocator = ResourcesGetMemory(lifetime);
+    size_t mark = ArenaMark(allocator);
+
+    if (!GenerateMipMaps(allocator, (uint8_t*)rgba, view, generateMips))
+    {
+        ArenaPopTo(allocator, mark);
+        return TextureHandle::INVALID;
+    }
+
+    TextureSlot* slot;
+    TextureHandle handle = TexturePool.Allocate(&slot);
+    if (handle == TextureHandle::INVALID)
+    {
+        Trace("texture pool full (%d textures)\n", MAX_TEXTURES);
+        ArenaPopTo(allocator, mark);
+        return handle;
+    }
+
+    slot->View = view;
+    slot->Lifetime = lifetime;
+    return handle;
+}
+
+TextureHandle TextureLoadFromFile(Lifetime lifetime, const char* path)
+{
+    ArenaScope scope(ResourcesGetScratchMemory());
+
+    int width, height;
+    void* loadingBuffer = NULL;
+    if (!LoadTextureFromFileTGA(path, width, height, loadingBuffer)) {
+        return TextureHandle::INVALID;
+    }
+
+    return TextureCreateFromMemory(lifetime, loadingBuffer, width, height, true);
+}
+
+bool TextureGetSize(TextureHandle texture, int* width, int* height)
+{
+    TextureSlot* slot = TexturePool.Get(texture);
+    if (slot == NULL) {
+        return false;
+    }
+
+    *width = slot->View.Width;
+    *height = slot->View.Height;
 
     return true;
 }
 
-TextureView TextureCreateCheckerboard()
+size_t TexturesBuiltinMemorySize()
 {
-    // TODO: memory is never freed
-
-    if (!GCheckerBoardTexture.Data) {
-        GenerateCheckerboardTexture(&GCheckerBoardTexture, 1024, 1024, 64);
-    }
-    return GCheckerBoardTexture;
+    uint32_t levels;
+    size_t mips = ComputeMipMapSize(CHECKERBOARD_SIZE, CHECKERBOARD_SIZE, 4, 1, &levels);
+    return ArenaPushSize(levels * sizeof(size_t)) + ArenaPushSize(mips, 64);
 }
 
-TextureView TextureCreateColor(rgba8 color)
+bool TexturesCreateBuiltins()
 {
-    TextureView result = {
-        .Width = 32,
-        .Height = 32
-    };
+    bool result = true;
 
-    rgba8* buffer = (rgba8*)malloc(result.Width * result.Height * sizeof(rgba8));
-    if (!buffer) {
-        return GNullTexture;
-    }
-
-    for (int i = 0; i < result.Width * result.Height; ++i) {
-        buffer[i] = color;
-    }
-
-    GenerateMipMaps((uint8_t*)buffer, result);
-
-    free(buffer);
+    Checkerboard = CreateCheckerboard(Lifetime::PERSISTENT, CHECKERBOARD_SIZE, CHECKERBOARD_SIZE, CHECKERBOARD_CHECK_SIZE);
+    result = result & TextureIsValid(Checkerboard);
 
     return result;
 }
 
-TextureView TextureCreateFromMemory(void* buffer, int width, int height, bool generateMips)
+bool TextureResolve(TextureHandle texture, TextureView* view)
 {
-    TextureView result = {
-        .Width = width,
-        .Height = height,
-    };
+    TextureSlot* slot = TexturePool.Get(texture);
+    if (slot == NULL) {
+        return false;
+    }
 
-    GenerateMipMaps((uint8_t*)buffer, result, generateMips);
+    *view = slot->View;
 
-    return result;
+    return true;
 }
 
-TextureView TextureLoadFromFile(const char* path)
+void ImageWriteTga(const char* filename, uint32_t width, uint32_t height, uint8_t* dataRGRA, uint8_t dataChannels /*= 4*/, uint8_t fileChannels /*= 3*/)
 {
-    // TODO: add some proper resource management here
+    FILE* fp = NULL;
+    fopen_s(&fp, filename, "wb");
+    if (fp == NULL) return;
 
-    int width, height;
-    void* loadingBuffer = NULL;
-    if (!LoadTextureFromFileTGA(path, width, height, loadingBuffer))
+    uint8_t header[18] = { 0,0,2,0,0,0,0,0,0,0,0,0, (uint8_t)(width % 256), (uint8_t)(width / 256), (uint8_t)(height % 256), (uint8_t)(height / 256), (uint8_t)(fileChannels * 8), 0x20 };
+    fwrite(&header, 18, 1, fp);
+
+    for (uint32_t i = 0; i < width * height; i++)
     {
-        return GNullTexture;
+        uint8_t pixel[4];
+        memcpy(pixel, &dataRGRA[i * dataChannels], dataChannels);
+        for (uint32_t b = 0; b < fileChannels; b++)
+        {
+            fputc(pixel[b % dataChannels], fp);
+        }
     }
-
-    TextureView result = TextureCreateFromMemory(loadingBuffer, width, height);
-
-    free(loadingBuffer);
-
-    return result;
-}
-
-void TextureDestroy(TextureView texture)
-{
-    // TODO: add some proper resource management here
+    fclose(fp);
 }
