@@ -9,6 +9,7 @@ PJD_DEFINE_HANDLE(Texture)
 PJD_DEFINE_HANDLE(Buffer)
 PJD_DEFINE_HANDLE(Mesh)
 PJD_DEFINE_HANDLE(InputLayout);
+PJD_DEFINE_HANDLE(Pipeline);
 
 #define MAX_INPUT_ELEMENTS 8
 
@@ -89,5 +90,15 @@ struct Interpolants
 };
 
 typedef rgba8(*PS)(float mipLevel, const Interpolants* interp, bool* discard);
+
+struct PipelineDesc
+{
+    PS                PixelShader = NULL;
+    bool              ShaderCanDiscard = false;
+    InputLayoutHandle Layout = {};
+    TextureFilter     Filter = TextureFilter::NEAREST;
+    DrawMode          Mode = DrawMode::SOLID;
+    bool              DepthWrite = false;
+};
 
 #endif // PJD_RENDERER_RASTER_TYPES_H

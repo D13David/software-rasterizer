@@ -44,6 +44,8 @@ int MeshFindAnimSequence(MeshHandle mesh, const char* name);
 void MeshUpdateFrame(MeshHandle mesh, int anim, float frame);
 void MeshUpdateFrameBlendAnims(MeshHandle mesh, int anim1, int anim2, int frame1, int frame2, float blendFactor);
 
+InputLayoutHandle MeshGetInputLayout(MeshHandle mesh);
+
 void MeshDraw(MeshHandle mesh, mat4 worldViewProj, bool parallel);
 
 #endif // PJD_RENDERER_MESH_H

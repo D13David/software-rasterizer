@@ -27,11 +27,11 @@ extern void SceneDestroy();
 extern void SceneRenderFrame();
 extern void SceneRenderOverlay2D();
 
-bool WireFrameOverlay = false;
 bool ShowPerformanceMetrics = true;
 float DeltaTime;
 
 static bool ShowHelp = false;
+static bool WireFrameOverlay = false;
 static ULONGLONG LastTime;
 static char ApplicationDataPath[MAX_PATH];
 
@@ -55,7 +55,7 @@ static Command Commands[] =
     { '3',   "Show Tile Classification", []() { SetDebugMode(DebugMode::TILE_CLASSIFICATION); } },
     { '4',   "Show Depth",               []() { SetDebugMode(DebugMode::DEPTH_BUFFER); } },
 #endif
-    { '5',   "Toggle Wireframe Overlay", []() { WireFrameOverlay = !WireFrameOverlay; SetDrawMode(WireFrameOverlay ? DrawMode::WIREFRAME : DrawMode::SOLID); }},
+    { '5',   "Toggle Wireframe Overlay", []() { WireFrameOverlay = !WireFrameOverlay; SetWireframeOverlay(WireFrameOverlay); } },
     { VK_F11,"Save Screenshot",          []() { CaptureScreenshot(); } },
     { 0, 0 }
 };

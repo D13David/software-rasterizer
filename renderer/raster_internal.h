@@ -113,6 +113,16 @@ struct InputLayout
     const InputElementDescriptor* Normal;
 };
 
+struct Pipeline
+{
+    PS              PixelShader;
+    bool            ShaderCanDiscard;
+    bool            DepthWriteEnabled;
+    TextureFilter   Filter;
+    DrawMode        Mode;
+    InputLayout     Layout;
+};
+
 struct DrawCallState
 {
     PS              PixelShader;

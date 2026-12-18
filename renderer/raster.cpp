@@ -38,7 +38,8 @@ static bool         PendingParallel;
 static bool         PendingWireframe;
 static bool         FlushInProgress;
 
-static DrawCallState ExecState;
+static const Pipeline* ExecPipeline;
+static TextureView  ExecTexture;
 static bool         IsExecuting;
 
 // immediate api, kept during portin stage
@@ -50,6 +51,8 @@ static VertexTransformDraw  BatchDraws[MAX_DRAWS_PER_FLUSH];
 static VertexTransformChunk BatchChunks[MAX_VERTEX_TRANSFORM_CHUNKS];
 static VertexTransformBatch Batch;
 static int                  TransformedChunks;
+
+static BOOL         WireframeOverlay;
 
 static void FlushPendingDraws(bool);
 
@@ -192,11 +195,7 @@ void RasterizerDestroy()
 static void RecordDefaultState(CommandList* list)
 {
     SetDefaultDrawState(&ImmediateState, &ImmediateTextureLifetime);
-    CmdSetPixelShader(list, ImmediateState.PixelShader, ImmediateState.ShaderCanDiscard);
     CmdSetTextureView(list, ImmediateState.Texture, ImmediateTextureLifetime);
-    CmdSetTextureFilter(list, ImmediateState.Filter);
-    CmdSetDrawMode(list, ImmediateState.DrawMode);
-    CmdSetDepthWrite(list, ImmediateState.DepthWriteEnabled);
 }
 static CommandList* Immediate()
 {
@@ -221,10 +220,9 @@ void SubmitImmediateCommands()
     CommandListReset(&ImmediateCommandList);
 }
 
-void SetTextureFilter(TextureFilter filter)
+void SetPipeline(PipelineHandle pipeline)
 {
-    ImmediateState.Filter = filter;
-    CmdSetTextureFilter(&ImmediateCommandList, filter);
+    CmdSetPipeline(&ImmediateCommandList, pipeline);
 }
 
 void SetTexture(TextureHandle texture)
@@ -235,16 +233,9 @@ void SetTexture(TextureHandle texture)
     CmdSetTextureView(&ImmediateCommandList, ImmediateState.Texture, ImmediateTextureLifetime);
 }
 
-void SetDrawMode(DrawMode drawMode)
+void SetWireframeOverlay(bool enabled)
 {
-    ImmediateState.DrawMode = drawMode;
-    CmdSetDrawMode(&ImmediateCommandList, drawMode);
-}
-
-void SetDepthWrite(bool enabled)
-{
-    ImmediateState.DepthWriteEnabled = enabled;
-    CmdSetDepthWrite(&ImmediateCommandList, enabled);
+    WireframeOverlay = enabled;
 }
 
 #if PJD_DEBUG_VIEW_ENABLED
@@ -253,21 +244,6 @@ void SetDebugMode(DebugMode mode)
     Ctx.DebugMode = mode;
 }
 #endif
-
-void SetPixelShader(PS shader, bool canDiscard)
-{
-    if (shader)
-    {
-        ImmediateState.PixelShader = shader;
-        ImmediateState.ShaderCanDiscard = canDiscard;
-    }
-    else 
-    {
-        ImmediateState.PixelShader = ShadePixelDefault;
-        ImmediateState.ShaderCanDiscard = false;
-    }
-    CmdSetPixelShader(&ImmediateCommandList, ImmediateState.PixelShader, ImmediateState.ShaderCanDiscard);
-}
 
 void Clear(rgba8 color)
 {
@@ -401,9 +377,9 @@ static void RunDrawTrianglesWireframe(const ExportSpan* spans, int numSpans, rgb
             const int16_t* X = triangle->Setup.X;
             const int16_t* Y = triangle->Setup.Y;
 
-            DrawLine(X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, color, 2);
-            DrawLine(X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, color, 2);
-            DrawLine(X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, color, 2);
+            DrawLine(X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, color, 1);
+            DrawLine(X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, color, 1);
+            DrawLine(X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, color, 1);
         }
     }
 }
@@ -455,7 +431,7 @@ static void DrawExportedSpans()
     if (PendingWireframe)
     {
         RasterSet2dTarget(false);
-        RunDrawTrianglesWireframe(Batch.Spans, numSpans, COLOR(0.1, 0.1, 0.1));
+        RunDrawTrianglesWireframe(Batch.Spans, numSpans, COLOR(0.7, 0.7, 0.7));
         RasterSet2dTarget(true);
     }
 
@@ -552,10 +528,18 @@ void BeginFrame()
 
 static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
 {
-    const InputLayout* layout = InputLayoutResolve(cmd->Layout);
-    if (layout == NULL) {
+    const Pipeline* pipeline = ExecPipeline;
+    if (pipeline == NULL) {
         return;
     }
+
+    DrawCallState state;
+    state.PixelShader = pipeline->PixelShader;
+    state.Texture = ExecTexture;
+    state.Filter = pipeline->Filter;
+    state.DrawMode = WireframeOverlay ? DrawMode::WIREFRAME : pipeline->Mode;
+    state.DepthWriteEnabled = pipeline->DepthWriteEnabled;
+    state.ShaderCanDiscard = pipeline->ShaderCanDiscard;
 
     const int numPrimitives = cmd->NumPrimitives;
     int first = 0;
@@ -567,17 +551,17 @@ static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
         }
 
         const uint32_t drawIndex = NumPendingDraws++;
-        DrawStates[drawIndex] = ExecState;
+        DrawStates[drawIndex] = state;
 
         VertexTransformDraw& draw = BatchDraws[drawIndex];
         draw.Data = cmd->Vertices;
         draw.Indices = cmd->Indices;
-        draw.Layout = layout;
+        draw.Layout = &pipeline->Layout;
         draw.DrawIndex = drawIndex;
         Matrix4Copy(cmd->Transform, draw.Transform);
 
         PendingParallel |= cmd->Parallel;
-        PendingWireframe |= (ExecState.DrawMode == DrawMode::WIREFRAME);
+        PendingWireframe |= (state.DrawMode == DrawMode::WIREFRAME);
 
         // split the draw into fixed size chunks so vertex transformation can be distributed across worker threads and processed incrementally
         for (; first < numPrimitives && Batch.NumChunks < MAX_VERTEX_TRANSFORM_CHUNKS; first += THREAD_GROUP_SIZE_VTRANSFORM)
@@ -691,8 +675,8 @@ void ExecuteCommandList(const CommandList* list)
     }
     IsExecuting = true;
 
-    Lifetime textureLifetime;
-    SetDefaultDrawState(&ExecState, &textureLifetime);
+    ExecPipeline = NULL;
+    TextureResolve(TextureGetCheckerboard(), &ExecTexture);
 
     const uint8_t* ptr = list->Base;
     const uint8_t* end = list->Base + list->Offset;
@@ -707,24 +691,11 @@ void ExecuteCommandList(const CommandList* list)
         case CmdType::CLEAR:
             ExecuteClear(((const CmdDataClear*)ptr)->Color);
             break;
-        case CmdType::SETPIXELSHADER:
-        {
-            const CmdDataSetPixelShader* data = (const CmdDataSetPixelShader*)ptr;
-            ExecState.PixelShader = data->Shader;
-            ExecState.ShaderCanDiscard = data->CanDiscard;
+        case CmdType::SETPIPELINE:
+            ExecPipeline = ((const CmdDataSetPipeline*)ptr)->Pipeline;
             break;
-        }
         case CmdType::SETTEXTURE:
-            ExecState.Texture = ((const CmdDataSetSetTexture*)ptr)->View;
-            break;
-        case CmdType::SETTEXTUREFILTER:
-            ExecState.Filter = ((const CmdDataSetTextureFilter*)ptr)->Filter;
-            break;
-        case CmdType::SETDRAWMODE:
-            ExecState.DrawMode = ((const CmdDataSetSetDrawMode*)ptr)->Mode;
-            break;
-        case CmdType::SETDEPTHWRITE:
-            ExecState.DepthWriteEnabled = ((const CmdDataSetDepthWrite*)ptr)->Enabled;
+            ExecTexture = ((const CmdDataSetSetTexture*)ptr)->View;
             break;
         case CmdType::DRAWTRIANGLELIST:
             ExecuteDrawTriangleList((const CmdDataDrawTriangleList*)ptr);

@@ -7,6 +7,7 @@
 #define MAX_TEXTURES      4096
 #define MAX_MESHES        1024
 #define MAX_INPUT_LAYOUTS  256
+#define MAX_PIPELINES     1024
 
 struct BufferView
 {

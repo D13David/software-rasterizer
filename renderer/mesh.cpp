@@ -190,6 +190,12 @@ void MeshUpdateFrameBlendAnims(MeshHandle mesh, int anim1, int anim2, int frame1
     UpdateFramesExplicite(slot, offset1, offset2, blendFactor);
 }
 
+InputLayoutHandle MeshGetInputLayout(MeshHandle mesh)
+{
+    MeshSlot* slot = MeshPool.Get(mesh);
+    return slot != NULL ? slot->Layout : InputLayoutHandle::INVALID;
+}
+
 void MeshDraw(MeshHandle mesh, mat4 worldViewProj, bool parallel)
 {
     MeshSlot* slot = MeshPool.Get(mesh);

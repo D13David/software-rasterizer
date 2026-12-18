@@ -8,6 +8,7 @@
 #if PJD_ACTIVE_SCENE == TEST_SCENE_UNREAL
 
 MeshHandle Gmesh[10];
+PipelineHandle MeshPipelines[10];
 int numMeshes;
 
 bool SceneInitialize()
@@ -37,7 +38,9 @@ bool SceneInitialize()
             if (MeshIsValid(mesh)) 
             {
                 MeshSetSurfaceTexture(mesh, 0, TextureLoadFromFile(Lifetime::SCENE, loadInfos[i].skin));
-                Gmesh[numMeshes++] = mesh;
+                MeshPipelines[numMeshes] = PipelineCreate(Lifetime::SCENE, { .Layout = MeshGetInputLayout(mesh), .Filter = TextureFilter::UNREAL });
+                Gmesh[numMeshes] = mesh;
+                numMeshes++;
             }
         }
         CloseArchive(archive);
@@ -58,7 +61,7 @@ void SceneDestroy()
     numMeshes = 0;
 }
 
-static void DrawMesh(MeshHandle mesh, float tx, float ty, float tz)
+static void DrawMesh(MeshHandle mesh, PipelineHandle pipeline, float tx, float ty, float tz)
 {
     PROFILE_AUTO("DrawMesh");
 
@@ -88,14 +91,9 @@ static void DrawMesh(MeshHandle mesh, float tx, float ty, float tz)
     mat4 WorldViewProj;
     Matrix4Mul(WorldMat, ProjectionMat, WorldViewProj);
 
-    MeshDraw(mesh, WorldViewProj, true);
+    SetPipeline(pipeline);
 
-    if (WireFrameOverlay)
-    {
-        SetDrawMode(DrawMode::WIREFRAME);
-        MeshDraw(mesh, WorldViewProj, true);
-        SetDrawMode(DrawMode::SOLID);
-    }
+    MeshDraw(mesh, WorldViewProj, true);
 }
 
 void SceneRenderFrame()
@@ -118,11 +116,8 @@ void SceneRenderFrame()
 
     Clear(RGB(0, 0, 0));
 
-    SetTextureFilter(TextureFilter::UNREAL);
-
-    SetDrawMode(DrawMode::SOLID);
     for (int i = 0; i < numMeshes; ++i) {
-        DrawMesh(Gmesh[i], (i - numMeshes / 2) * 250, 0, 400);
+        DrawMesh(Gmesh[i], MeshPipelines[i], (i - numMeshes / 2) * 250, 0, 400);
     }
 }
 

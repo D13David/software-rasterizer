@@ -105,12 +105,16 @@ void CmdClear(CommandList* list, rgba8 color)
         cmd->Color = color;
     }
 }
-void CmdSetPixelShader(CommandList* list, PS shader, bool canDiscard /*= false*/)
+void CmdSetPipeline(CommandList* list, PipelineHandle pipeline)
 {
-    if (auto* cmd = CommandListRecord<CmdDataSetPixelShader>(list))
+    Lifetime lifetime;
+    const Pipeline* pso = PipelineResolve(pipeline, &lifetime);
+    if (auto* cmd = CommandListRecord<CmdDataSetPipeline>(list))
     {
-        cmd->CanDiscard = canDiscard;
-        cmd->Shader = shader;
+        cmd->Pipeline = pso;
+        if (pso != NULL) {
+            CommandListReference(list, lifetime);
+        }
     }
 }
 void CmdSetTextureView(CommandList* list, const TextureView& view, Lifetime lifetime)
@@ -128,27 +132,6 @@ void CmdSetTexture(CommandList* list, TextureHandle texture)
         TextureResolve(TextureGetCheckerboard(), &view, &lifetime);
     }
     CmdSetTextureView(list, view, lifetime);
-}
-void CmdSetTextureFilter(CommandList* list, TextureFilter filter)
-{
-    if (auto* cmd = CommandListRecord<CmdDataSetTextureFilter>(list))
-    {
-        cmd->Filter = filter;
-    }
-}
-void CmdSetDrawMode(CommandList* list, DrawMode drawMode)
-{
-    if (auto* cmd = CommandListRecord<CmdDataSetSetDrawMode>(list))
-    {
-        cmd->Mode = drawMode;
-    }
-}
-void CmdSetDepthWrite(CommandList* list, bool enabled)
-{
-    if (auto* cmd = CommandListRecord<CmdDataSetDepthWrite>(list))
-    {
-        cmd->Enabled = enabled;
-    }
 }
 void CmdResolve(CommandList* list)
 {

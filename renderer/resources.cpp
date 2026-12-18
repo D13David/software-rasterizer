@@ -25,8 +25,15 @@ struct InputLayoutSlot
     Lifetime    Lifetime;
 };
 
+struct PipelineSlot
+{
+    Pipeline* Data;
+    Lifetime  Lifetime;
+};
+
 PJD_DEFINE_POOL(Buffer, MAX_BUFFERS);
 PJD_DEFINE_POOL(InputLayout, MAX_INPUT_LAYOUTS);
+PJD_DEFINE_POOL(Pipeline, MAX_PIPELINES);
 
 static Arena LifetimeMemory[(int)Lifetime::COUNT];
 static Arena ScratchMemory;
@@ -35,6 +42,24 @@ static uint32_t ReleaseCounts[(int)Lifetime::COUNT];
 static size_t SizeOrDefault(size_t size, size_t fallback)
 {
     return size != 0 ? size : fallback;
+}
+
+static void ResetResourcePools()
+{
+    BufferPoolReset();
+    InputLayoutPoolReset();
+    TexturePoolReset();
+    MeshPoolReset();
+    PipelinePoolReset();
+}
+
+static void ReleaseResourcePools(Lifetime lifetime)
+{
+    MeshPoolReleaseLifetime(lifetime);
+    TexturePoolReleaseLifetime(lifetime);
+    BufferPoolReleaseLifetime(lifetime);
+    InputLayoutPoolReleaseLifetime(lifetime);
+    PipelinePoolReleaseLifetime(lifetime);
 }
 
 bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize)
@@ -57,20 +82,14 @@ bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize)
         ResourcesDestroy();
     }
 
-    BufferPoolReset();
-    InputLayoutPoolReset();
-    TexturePoolReset();
-    MeshPoolReset();
+    ResetResourcePools();
 
     return ok;
 }
 
 void ResourcesDestroy()
 {
-    BufferPoolReset();
-    InputLayoutPoolReset();
-    TexturePoolReset();
-    MeshPoolReset();
+    ResetResourcePools();
 
     for (Arena& arena : LifetimeMemory) {
         ArenaDestroy(&arena);
@@ -95,10 +114,7 @@ void ResourcesRelease(Lifetime lifetime)
 
     FlushDraws();
 
-    MeshPoolReleaseLifetime(lifetime);
-    TexturePoolReleaseLifetime(lifetime);
-    BufferPoolReleaseLifetime(lifetime);
-    InputLayoutPoolReleaseLifetime(lifetime);
+    ReleaseResourcePools(lifetime);
 
     ArenaReset(ResourcesGetMemory(lifetime));
     ++ReleaseCounts[(int)lifetime];
@@ -111,7 +127,7 @@ uint32_t ResourcesGetReleaseCount(Lifetime lifetime)
 }
 
 // ----------------------------------------------------------------------------
-// BufferPool
+// Buffers
 // ----------------------------------------------------------------------------
 BufferHandle BufferCreate(Lifetime lifetime, size_t size, const void* initialData /*= NULL*/)
 {
@@ -165,6 +181,20 @@ bool BufferResolve(BufferHandle buffer, BufferView* view)
     return false;
 }
 
+// ----------------------------------------------------------------------------
+// Input Layout
+// ----------------------------------------------------------------------------
+static void InputLayoutInitialize(InputLayout* layout, const InputElementDescriptor* elements, int numElements)
+{
+    memcpy(layout->Elements, elements, numElements * sizeof(InputElementDescriptor));
+    layout->NumElements = numElements;
+    layout->Stride = (uint32_t)InputStreamStride(layout->Elements, numElements);
+    layout->Position = InputStreamElementByType(layout->Elements, numElements, InputElementType::POSITION);
+    layout->Texcoord = InputStreamElementByType(layout->Elements, numElements, InputElementType::TEXCOORD);
+    layout->Color = InputStreamElementByType(layout->Elements, numElements, InputElementType::COLOR);
+    layout->Normal = InputStreamElementByType(layout->Elements, numElements, InputElementType::NORMAL);
+}
+
 InputLayoutHandle InputLayoutCreate(Lifetime lifetime, const InputElementDescriptor* elements, int numElements)
 {
     if (elements == NULL || numElements <= 0 || numElements >= MAX_INPUT_ELEMENTS)
@@ -188,14 +218,7 @@ InputLayoutHandle InputLayoutCreate(Lifetime lifetime, const InputElementDescrip
     InputLayoutHandle handle = InputLayoutPool.Allocate(&slot);
     if (handle != InputLayoutHandle::INVALID)
     {
-        InputLayout& layout = slot->InputLayout;
-        memcpy(layout.Elements, resolved, numElements * sizeof(InputElementDescriptor));
-        layout.NumElements = numElements;
-        layout.Stride = (uint32_t)InputStreamStride(layout.Elements, numElements);
-        layout.Position = InputStreamElementByType(layout.Elements, numElements, InputElementType::POSITION);
-        layout.Texcoord = InputStreamElementByType(layout.Elements, numElements, InputElementType::TEXCOORD);
-        layout.Color    = InputStreamElementByType(layout.Elements, numElements, InputElementType::COLOR);
-        layout.Normal   = InputStreamElementByType(layout.Elements, numElements, InputElementType::NORMAL);
+        InputLayoutInitialize(&slot->InputLayout, resolved, numElements);
         slot->Lifetime = lifetime;
     }
     else {
@@ -212,4 +235,61 @@ const InputLayout* InputLayoutResolve(InputLayoutHandle layout)
         return NULL;
     }
     return &slot->InputLayout;
+}
+
+// ----------------------------------------------------------------------------
+// Pipeline Objects
+// ----------------------------------------------------------------------------
+PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
+{
+    const InputLayout* layout = InputLayoutResolve(desc.Layout);
+    if (layout == NULL)
+    {
+        Trace("pipeline without a valid input layout\n");
+        return PipelineHandle::INVALID;
+    }
+
+    Arena* allocator = ResourcesGetMemory(lifetime);
+    size_t mark = ArenaMark(allocator);
+
+    Pipeline* pipeline = ArenaPushArray<Pipeline>(allocator, 1);
+    if (pipeline == NULL) {
+        return PipelineHandle::INVALID;
+    }
+
+    PipelineSlot* slot;
+    PipelineHandle handle = PipelinePool.Allocate(&slot);
+    if (handle != PipelineHandle::INVALID)
+    {
+        pipeline->PixelShader = desc.PixelShader ? desc.PixelShader : ShadePixelDefault;
+        pipeline->ShaderCanDiscard = desc.PixelShader ? desc.ShaderCanDiscard : false;
+        pipeline->DepthWriteEnabled = desc.DepthWrite;
+        pipeline->Filter = desc.Filter;
+        pipeline->Mode = desc.Mode;
+        InputLayoutInitialize(&pipeline->Layout, layout->Elements, layout->NumElements);
+
+        slot->Data = pipeline;
+        slot->Lifetime = lifetime;
+    }
+    else
+    {
+        Trace("pipeline pool full (%d pipelines)\n", MAX_PIPELINES);
+        ArenaPopTo(allocator, mark);
+    }
+
+    return handle;
+}
+
+const struct Pipeline* PipelineResolve(PipelineHandle pipeline, Lifetime* lifetime)
+{
+    const PipelineSlot* slot = PipelinePool.Get(pipeline);
+    if (slot != NULL)
+    {
+        if (lifetime) {
+            *lifetime = slot->Lifetime;
+        }
+        return slot->Data;
+    }
+
+    return NULL;
 }

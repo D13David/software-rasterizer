@@ -190,6 +190,9 @@ InputElementDescriptor VertexLayout[] = {
 const uint32_t VertexLayoutCount = sizeof(VertexLayout) / sizeof(VertexLayout[0]);
 InputLayoutHandle Layout;
 
+enum Tr3Shader { TR3_SHADER_LIT, TR3_SHADER_LIGHTMAP, TR3_SHADER_ALPHA_TEST, TR3_SHADER_COUNT };
+static PipelineHandle Pipelines[TR3_SHADER_COUNT][2];
+
 static void FillEntityDrawInfo(const int16_t* data, DrawInfo* drawInfo);
 
 template<typename T>
@@ -494,11 +497,25 @@ static bool LoadTombRaider3Level(const char* path)
     return true;
 }
 
+static rgba8 ShadePixelLM(float mipLevel, const Interpolants* interp, bool* discard);
+static rgba8 ShadePixel(float mipLevel, const Interpolants* interp, bool* discard);
+static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, bool* discard);
+
 bool SceneInitialize()
 {
     Layout = InputLayoutCreate(Lifetime::SCENE, VertexLayout, VertexLayoutCount);
     if (!InputLayoutIsValid(Layout)) {
         return false;
+    }
+
+    for (int depthWrite = 0; depthWrite < 2; ++depthWrite)
+    {
+        Pipelines[TR3_SHADER_LIT][depthWrite] = PipelineCreate(Lifetime::SCENE, { 
+            .PixelShader = ShadePixel, .Layout = Layout, .DepthWrite = depthWrite != 0 });
+        Pipelines[TR3_SHADER_LIGHTMAP][depthWrite] = PipelineCreate(Lifetime::SCENE, { 
+            .PixelShader = ShadePixelLM, .Layout = Layout, .DepthWrite = depthWrite != 0 });
+        Pipelines[TR3_SHADER_ALPHA_TEST][depthWrite] = PipelineCreate(Lifetime::SCENE, { 
+            .PixelShader = ShadePixelAlphaTest, .Layout = Layout, .DepthWrite = depthWrite != 0, .ShaderCanDiscard = true });
     }
 
     if (!LoadTombRaider3Level("C:\\Program Files (x86)\\Steam\\steamapps\\common\\TombRaider (III)\\data\\JUNGLE.TR2")) {
@@ -792,7 +809,6 @@ static void InitializeBatches()
         }
     }
 }
-
 static rgba8 ShadePixelLM(float mipLevel, const Interpolants* interp, bool* discard)
 {
     return COLOR(interp->r, interp->g, interp->b);
@@ -824,14 +840,9 @@ static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, boo
     return RGBA8Mul(color, vertexColor);
 }
 
-static void RenderBatches()
+static void RenderBatches(bool depthWrite)
 {
-    if (LightmapsOnly) {
-        SetPixelShader(ShadePixelLM);
-    }
-    else {
-        SetPixelShader(ShadePixel);
-    }
+    SetPipeline(Pipelines[LightmapsOnly ? TR3_SHADER_LIGHTMAP : TR3_SHADER_LIT][depthWrite]);
 
     // draw opaque
     for (int page = 0; page < TRIANGLE_BUCKETS; ++page)
@@ -854,7 +865,7 @@ static void RenderBatches()
         );
     }
 
-    SetPixelShader(ShadePixelAlphaTest, true);
+    SetPipeline(Pipelines[TR3_SHADER_ALPHA_TEST][depthWrite]);
 
     // draw alpha tested
     for (int page = 0; page < TRIANGLE_BUCKETS; ++page)
@@ -1030,8 +1041,7 @@ static void RenderScene()
     }
 #endif // RENDER_SKY
 
-    SetDepthWrite(false);
-    RenderBatches();
+    RenderBatches(false);
 
     // not ideal :)
     InitializeBatches();
@@ -1072,8 +1082,7 @@ static void RenderScene()
 #endif
     }
 
-    SetDepthWrite(true);
-    RenderBatches();
+    RenderBatches(true);
 
     //RasterMode2D(false);
     ////for (int i = 0; i < sizeof(roomList) / sizeof(int); ++i)

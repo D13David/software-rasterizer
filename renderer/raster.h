@@ -10,11 +10,8 @@
 void RasterizerInitialize(const RasterizerDesc& init);
 void RasterizerDestroy();
 
-void SetTextureFilter(TextureFilter filter);
+void SetPipeline(PipelineHandle pipeline);
 void SetTexture(TextureHandle texture);
-void SetDrawMode(DrawMode drawMode);
-void SetDepthWrite(bool enabled);
-void SetPixelShader(PS shader, bool canDiscard = false);
 
 void GetViewport(uint32_t* width, uint32_t* height);
 
@@ -26,6 +23,8 @@ void DrawTriangleList(BufferHandle vertexBuffer, BufferHandle indexBuffer, Input
 void FlushDraws();
 
 void ResolveFrameBuffer();
+
+void SetWireframeOverlay(bool enabled);
 
 void SaveScreenshot(const char* filename);
 

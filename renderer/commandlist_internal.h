@@ -10,11 +10,8 @@
 enum class CmdType : uint8_t
 {
     CLEAR,
-    SETPIXELSHADER,
+    SETPIPELINE,
     SETTEXTURE,
-    SETTEXTUREFILTER,
-    SETDRAWMODE,
-    SETDEPTHWRITE,
     DRAWTRIANGLELIST,
     RESOLVE
 };
@@ -38,25 +35,12 @@ PJD_BEGIN_COMMAND(Clear, CLEAR)
     rgba8 Color;
 PJD_END_COMMAND()
 
-PJD_BEGIN_COMMAND(SetPixelShader, SETPIXELSHADER)
-    bool CanDiscard;
-    PS Shader;
+PJD_BEGIN_COMMAND(SetPipeline, SETPIPELINE)
+    const Pipeline* Pipeline;
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(SetSetTexture, SETTEXTURE)
     TextureView View;
-PJD_END_COMMAND()
-
-PJD_BEGIN_COMMAND(SetTextureFilter, SETTEXTUREFILTER)
-    TextureFilter Filter;
-PJD_END_COMMAND()
-
-PJD_BEGIN_COMMAND(SetSetDrawMode, SETDRAWMODE)
-    DrawMode Mode;
-PJD_END_COMMAND()
-
-PJD_BEGIN_COMMAND(SetDepthWrite, SETDEPTHWRITE)
-    bool Enabled;
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(DrawTriangleList, DRAWTRIANGLELIST)
