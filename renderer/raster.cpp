@@ -650,6 +650,7 @@ void ExecuteCommandList(const CommandList* list)
             break;
         case CmdType::DRAWTRIANGLELIST:
             ExecuteDrawTriangleList((const CmdDataDrawTriangleList*)ptr);
+            break;
         case CmdType::RESOLVE:
             ExecuteResolveFrameBuffer();
             break;
