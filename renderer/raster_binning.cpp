@@ -35,6 +35,7 @@ struct BinningContext
     int                   SliceSize;
     int                   SliceSpan[BINNING_MAX_SLICES];
     int                   SliceSpanOffset[BINNING_MAX_SLICES];
+    mutable AtomicInt     TilesCulled;
 };
 
 struct TileMasks
@@ -265,7 +266,7 @@ static void BinMacroTileIntoTiles(size_t id, int macroTileStart, int macroTileEn
             }
         }
 
-        RENDER_STATS_ADD(TilesCulled, culled);
+        binning->TilesCulled.fetch_add(culled, std::memory_order_relaxed);
 
         // allocate on block for all micro tiles of this macro tile
         int total = 0;
@@ -329,6 +330,7 @@ bool RunTriangleBinning(bool parallelize, const ExportTriangle* triangles, const
     BinOverflow.store(false, std::memory_order_relaxed);
 
     BinningContext context;
+    context.TilesCulled.store(0, std::memory_order_relaxed);
     context.Triangles = triangles;
     context.Spans = spans;
     context.NumSpans = numSpans;
@@ -365,5 +367,11 @@ bool RunTriangleBinning(bool parallelize, const ExportTriangle* triangles, const
     if (parallelize) ParallelFor(ThreadPool, 0, numMacroTiles, 1, &BinMacroTileIntoTiles, true, &context);
     else BinMacroTileIntoTiles(0, 0, numMacroTiles, &context);
     
-    return !BinOverflow.load(std::memory_order_relaxed);
+    if (BinOverflow.load(std::memory_order_relaxed)) {
+        return false;
+    }
+
+    RENDER_STATS_ADD(TilesCulled, context.TilesCulled.load(std::memory_order_relaxed));
+
+    return true;
 }
