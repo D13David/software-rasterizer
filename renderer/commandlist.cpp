@@ -137,7 +137,7 @@ void CmdResolve(CommandList* list)
 {
     CommandListRecord<CmdDataResolve>(list);
 }
-void CmdDrawTriangleList(CommandList* list, BufferHandle vertices, BufferHandle indices, InputLayoutHandle layout, int numPrimivives, mat4 transform, bool parallel)
+void CmdDrawTriangleList(CommandList* list, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel)
 {
     BufferView vertexBufferView, indexBufferView;
     if (numPrimivives <= 0 || !BufferResolve(vertices, &vertexBufferView) || !BufferResolve(indices, &indexBufferView)) {
@@ -149,7 +149,6 @@ void CmdDrawTriangleList(CommandList* list, BufferHandle vertices, BufferHandle 
     if (auto* cmd = CommandListRecord<CmdDataDrawTriangleList>(list))
     {
         cmd->NumPrimitives = numPrimivives;
-        cmd->Layout = layout;
         cmd->Parallel = parallel;
         cmd->Vertices = vertexBufferView.Data;
         cmd->Indices = (const uint32_t*)indexBufferView.Data;

@@ -858,7 +858,6 @@ static void RenderBatches(bool depthWrite)
         (
             BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
             BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
-            Layout,
             batch->NumIndices / 3,
             ProjectionMatrix,
             true
@@ -881,7 +880,6 @@ static void RenderBatches(bool depthWrite)
         (
             BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
             BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
-            Layout,
             batch->NumIndices / 3,
             ProjectionMatrix,
             true

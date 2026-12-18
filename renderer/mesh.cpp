@@ -209,6 +209,6 @@ void MeshDraw(MeshHandle mesh, mat4 worldViewProj, bool parallel)
     {
         const MeshSurfaceDesc* surface = &slot->Surfaces[i];
         SetTexture(surface->Texture);
-        DrawTriangleList(vertices, surface->IndexBuffer, slot->Layout, surface->NumPrimitives, worldViewProj, parallel);
+        DrawTriangleList(vertices, surface->IndexBuffer, surface->NumPrimitives, worldViewProj, parallel);
     }
 }

@@ -250,9 +250,9 @@ void Clear(rgba8 color)
     CmdClear(Immediate(), color);
 }
 
-void DrawTriangleList(BufferHandle vertices, BufferHandle indices, InputLayoutHandle layout, int numPrimivives, mat4 transform, bool parallel)
+void DrawTriangleList(BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel)
 {
-    CmdDrawTriangleList(&ImmediateCommandList, vertices, indices, layout, numPrimivives, transform, parallel);
+    CmdDrawTriangleList(&ImmediateCommandList, vertices, indices, numPrimivives, transform, parallel);
 }
 
 void FlushDraws()

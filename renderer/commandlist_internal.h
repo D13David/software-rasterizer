@@ -45,7 +45,6 @@ PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(DrawTriangleList, DRAWTRIANGLELIST)
     int NumPrimitives;
-    InputLayoutHandle Layout;
     bool Parallel;
     const void* Vertices;
     const uint32_t* Indices;
