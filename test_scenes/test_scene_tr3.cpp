@@ -3,6 +3,7 @@
 #include "renderer/texture_loader.h"
 #include "renderer/raster.h"
 #include "renderer/raster2d.h"
+#include "renderer/resources.h"
 #include "external/thirteen.h"
 
 #include <unordered_map>
@@ -146,7 +147,8 @@ typedef struct DrawInfo
 // tomb raider 3 level data
 static uint8_t         Palette8[256 * 3];
 static uint8_t         Palette16[256 * 4];
-static TextureView     TexturePage[MAX_TEXTURE_PAGES + 1];
+static TextureHandle   TexturePage[MAX_TEXTURE_PAGES + 1];
+static int             TexturePageSize[MAX_TEXTURE_PAGES + 1][2];
 static uint16_t        NumRooms;
 static Tr3Room*        Rooms;
 static Tr3Texture      Textures[MAX_TEXTURES];
@@ -188,6 +190,14 @@ InputElementDescriptor VertexLayout[] = {
 const uint32_t VertexLayoutCount = sizeof(VertexLayout) / sizeof(VertexLayout[0]);
 
 static void FillEntityDrawInfo(const int16_t* data, DrawInfo* drawInfo);
+
+template<typename T>
+static T* AllocMemory(size_t count)
+{
+    T* ptr = ArenaPushArray<T>(ResourcesGetMemory(Lifetime::SCENE), count);
+    assert(ptr != NULL || count == 0);
+    return ptr;
+}
 
 template<typename T>
 static T Read(FILE* fp)
@@ -246,17 +256,24 @@ static void LoadTextureAtlases(FILE* fp)
 
         //WriteToTgaFile(Format("atlas%d.tga", i), 256, 256, (uint8_t*)&buffer[0]);
 
-        TexturePage[i] = TextureCreateFromMemory(buffer, 256, 256, true);
+        TexturePage[i] = TextureCreateFromMemory(Lifetime::SCENE, buffer, 256, 256, true);
     }
 
-    TexturePage[MAX_TEXTURE_PAGES] = TextureCreateColor(RGBA(255, 255, 255, 255));
+    TexturePage[MAX_TEXTURE_PAGES] = TextureCreateColor(Lifetime::SCENE, RGBA(255, 255, 255, 255));
+
+    for (int i = 0; i <= MAX_TEXTURE_PAGES; ++i)
+    {
+        if (!TextureGetSize(TexturePage[i], &TexturePageSize[i][0], &TexturePageSize[i][1])) {
+            TexturePageSize[i][0] = TexturePageSize[i][1] = 0;
+        }
+    }
 }
 
 static void LoadRooms(FILE* fp)
 {
     NumRooms = Read<uint16_t>(fp);
 
-    Rooms = (Tr3Room*)malloc(sizeof(Tr3Room) * NumRooms);
+    Rooms = AllocMemory<Tr3Room>(NumRooms);
 
     for (int i = 0; i < NumRooms; ++i)
     {
@@ -269,12 +286,12 @@ static void LoadRooms(FILE* fp)
         int ytop = Read<int32_t>(fp);
 
         uint32_t size = Read<uint32_t>(fp);
-        Rooms[i].Data = (int16_t*)malloc(sizeof(int16_t) * size);
+        Rooms[i].Data = AllocMemory<int16_t>(size);
         fread(Rooms[i].Data, sizeof(int16_t), size, fp);
 
         // portals
         Rooms[i].NumPortals = Read<uint16_t>(fp);
-        Rooms[i].Portals = (Tr3Portal*)malloc(sizeof(Tr3Portal) * Rooms[i].NumPortals);
+        Rooms[i].Portals = AllocMemory<Tr3Portal>(Rooms[i].NumPortals);
         fread(Rooms[i].Portals, sizeof(Tr3Portal), Rooms[i].NumPortals, fp);
 
         // sector data
@@ -309,7 +326,7 @@ static void LoadRooms(FILE* fp)
         Rooms[i].NumMeshes = Read<uint16_t>(fp);
         if (Rooms[i].NumMeshes)
         {
-            Rooms[i].Meshes = (Tr3RoomStaticMesh*)malloc(Rooms[i].NumMeshes * sizeof(Tr3RoomStaticMesh));
+            Rooms[i].Meshes = AllocMemory<Tr3RoomStaticMesh>(Rooms[i].NumMeshes);
             fread(Rooms[i].Meshes, sizeof(Tr3RoomStaticMesh), Rooms[i].NumMeshes, fp);
         }
         else
@@ -331,11 +348,11 @@ static void LoadRooms(FILE* fp)
 static void LoadObjects(FILE* fp)
 {
     uint32_t sizeMeshData = Read<uint32_t>(fp);
-    MeshData = (int16_t*)malloc(sizeMeshData * sizeof(int16_t));
+    MeshData = AllocMemory<int16_t>(sizeMeshData);
     fread(MeshData, sizeMeshData, sizeof(int16_t), fp);
 
     uint32_t numMeshes = Read<uint32_t>(fp);
-    Meshes = (int16_t**)malloc(numMeshes * sizeof(int16_t*));
+    Meshes = AllocMemory<int16_t*>(numMeshes);
     for (int i = 0; i < numMeshes; ++i)
     {
         uint32_t offset;
@@ -422,7 +439,7 @@ static void LoadTextures(FILE* fp)
 {
     // animated textures
     int size = Read<uint32_t>(fp);
-    TextureAnimRecords = (int16_t*)malloc(size * sizeof(int16_t));
+    TextureAnimRecords = AllocMemory<int16_t>(size);
     fread(TextureAnimRecords, sizeof(int16_t), size, fp);
 
     NumTextures = Read<uint32_t>(fp);
@@ -505,15 +522,11 @@ bool SceneInitialize()
 
 void SceneDestroy()
 {
-    free(TextureAnimRecords);
-    free(Meshes);
-    free(MeshData);
-    for (int i = 0; i < NumRooms; ++i) {
-        free(Rooms[i].Data);
-        free(Rooms[i].Portals);
-        free(Rooms[i].Meshes);
-    }
-    free(Rooms);
+    TextureAnimRecords = NULL;
+    Meshes = NULL;
+    MeshData = NULL;
+    Rooms = NULL;
+    NumRooms = 0;
 
     ClipCursor(nullptr);
     ShowCursor(TRUE);
@@ -630,7 +643,7 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
     }
 
     uint16_t texturePage = texture->Page;
-    TextureView textureView = TexturePage[texturePage];
+    const int* pageSize = TexturePageSize[texturePage];
     
     Batch& batch = PrimitiveBatches[texturePage][texture->Attribute & 1];
 
@@ -695,8 +708,8 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
             posVS[index][0],                                      \
             posVS[index][1],                                      \
             posVS[index][2],                                      \
-            FIXED_8_8(texture->uv[idx[index]][0]) / textureView.Width, \
-            FIXED_8_8(texture->uv[idx[index]][1]) / textureView.Height,\
+            FIXED_8_8(texture->uv[idx[index]][0]) / pageSize[0],  \
+            FIXED_8_8(texture->uv[idx[index]][1]) / pageSize[1],  \
             color[index][0], color[index][1], color[index][2]     \
         };                                                        \
     } while(0)
@@ -822,12 +835,12 @@ static void RenderBatches()
             continue;
         }
 
-        SetTextureView(TexturePage[page]);
+        SetTexture(TexturePage[page]);
 
         DrawTriangleList
         (
-            batch->Vertices,
-            batch->Indices,
+            BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
+            BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
             VertexLayout,
             VertexLayoutCount,
             batch->NumIndices / 3,
@@ -846,12 +859,12 @@ static void RenderBatches()
             continue;
         }
 
-        SetTextureView(TexturePage[page]);
+        SetTexture(TexturePage[page]);
 
         DrawTriangleList
         (
-            batch->Vertices,
-            batch->Indices,
+            BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
+            BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
             VertexLayout,
             VertexLayoutCount,
             batch->NumIndices / 3,

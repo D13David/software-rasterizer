@@ -8,7 +8,7 @@
 #define TEST_SCENE_TR3      4
 
 // change this to change scene
-#define PJD_ACTIVE_SCENE TEST_SCENE_UNREAL
+#define PJD_ACTIVE_SCENE TEST_SCENE_TR3
 
 extern bool WireFrameOverlay;
 extern float DeltaTime;
