@@ -18,4 +18,9 @@ using AtomicPtr    = std::atomic<void*>;
 template<typename T>
 using AtomicPtrT   = std::atomic<T*>;
 
+using AtomicUInt32 = std::atomic<uint32_t>;
+using AtomicInt32  = std::atomic<int32_t>;
+using AtomicUInt64 = std::atomic<uint64_t>;
+using AtomicInt64  = std::atomic<int64_t>;
+
 #endif // PJD_COMMON_ATOMIC_TYPES_H
