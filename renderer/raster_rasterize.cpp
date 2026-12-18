@@ -359,7 +359,7 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
 
 static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexEnd, void* context)
 {
-    const Range* range = (const Range*)context;
+    const ExportTriangle* triangles = (const ExportTriangle*)context;
     const DrawCallState* state = NULL;
 
     for (int i = tileIndexStart; i < tileIndexEnd; ++i)
@@ -370,7 +370,7 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
         for (int j = 0; j < count; ++j)
         {
             const uint32_t entry = tile->BinnedTriangles[j];
-            const ExportTriangle* triangle = (const ExportTriangle*)range->Ptr + (entry & TILE_BIN_INDEX_MASK);
+            const ExportTriangle* triangle = triangles + (entry & TILE_BIN_INDEX_MASK);
 
             const DrawCallState* triangleState = &DrawStates[triangle->DrawIndex];
             if (triangleState != state)
@@ -384,10 +384,10 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
     }
 }
 
-void RunRasterizeTriangles(bool parallelize, const Range* range)
+void RunRasterizeTriangles(bool parallelize, const ExportTriangle* triangles)
 {
     PROFILE_AUTO("Rasterize");
     const int numTiles = TILE_COUNT_X * TILE_COUNT_Y;
-    if (parallelize) ParallelFor(ThreadPool, 0, numTiles, THREAD_GROUP_SIZE_RASTERIZE, &RunRasterizeTriangles_, true, (void*)range);
-    else RunRasterizeTriangles_(0, 0, numTiles, (void*)range);
+    if (parallelize) ParallelFor(ThreadPool, 0, numTiles, THREAD_GROUP_SIZE_RASTERIZE, &RunRasterizeTriangles_, true, (void*)triangles);
+    else RunRasterizeTriangles_(0, 0, numTiles, (void*)triangles);
 }

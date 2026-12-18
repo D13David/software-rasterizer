@@ -49,9 +49,7 @@
 #define MAX_DRAWS_PER_FLUSH 4096
 
 // one vertex transform pass handles at most this many input triangles
-#define MAX_PRIMITIVES_PER_PASS (64 * 1024)
-
-#define VERTEX_TRANSFORM_MAX_LEFTOVERS (MAX_PRIMITIVES_PER_PASS / THREAD_GROUP_SIZE_VTRANSFORM + 1)
+#define MAX_VERTEX_TRANSFORM_CHUNKS (16 * 1024)
 
 #define ROUND_UP_DIV_INT(x, y) (((x) + (y)-1) / (y))
 
@@ -169,26 +167,41 @@ struct PJD_ALIGN(64) ExportTriangle
 
 static_assert(sizeof(ExportTriangle) == 192, "ExportTriangle size changed");
 
-struct VertexTransformSpillover
+struct ExportSpan
 {
-    struct Entry
-    {
-        const uint32_t* Indices;
-        int             NumPrimitives;
-    };
-
-    AtomicInt Count;
-    Entry     Entries[VERTEX_TRANSFORM_MAX_LEFTOVERS];
+    uint64_t Key;
+    uint32_t First;
+    uint32_t Count;
 };
 
-struct VertexTransformCommand
+struct VertexTransformDraw
 {
     const void*         Data;
     const uint32_t*     Indices;
-    const InputLayout* Layout;
+    const InputLayout*  Layout;
     uint32_t            DrawIndex;
-    VertexTransformSpillover* Spillover;
-    mat4                ProjectionMatrix;
+    mat4                Transform;
+};
+
+struct VertexTransformChunk
+{
+    uint32_t Draw;
+    uint32_t FirstPrimitive;
+    uint32_t NumPrimitives;
+};
+
+struct VertexTransformBatch
+{
+    VertexTransformDraw*    Draws;
+    VertexTransformChunk*   Chunks;
+    int                     NumChunks;
+
+    ExportSpan*             Spans;
+    AtomicInt               NumSpans;
+    int                     MaxSpans;
+
+    // first chunk that couldn't be fully exported, upper 32 bits: chunk index, lower 32 bits: number of exported primitives
+    AtomicUInt64            SpillKey;
 };
 
 #if PJD_DEBUG_VIEW_ENABLED
@@ -343,13 +356,13 @@ void RasterSet2dTarget(bool direct);
 
 rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel);
 
-void RunVertexTransform(bool parallelize, int numPrimitives, VertexTransformCommand* command);
+void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int firstChunk);
 
 size_t BinningMemorySize();
 void TriangleBinningInitialize(struct Arena* arena);
-bool RunTriangleBinning(bool parallelize, const struct Range* range);
+bool RunTriangleBinning(bool parallelize, const ExportTriangle* triangles, const ExportSpan* spans, int numSpans);
 
-void RunRasterizeTriangles(bool parallelize, const struct Range* range);
+void RunRasterizeTriangles(bool parallelize, const ExportTriangle* triangles);
 
 #if DEBUG_TILE_CLASSIFICATION
 void DebugViewTileCoverage();

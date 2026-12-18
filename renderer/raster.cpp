@@ -10,6 +10,7 @@
 #include "renderer/commandlist_internal.h"
 
 #include <float.h>
+#include <algorithm>
 
 #define EXPORT_BUFFER_SIZE (128 * 1024 * 1024)
 #define EXPORT_BUFFER_MAX_REGIONS (EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8))
@@ -45,6 +46,11 @@ static CommandList  ImmediateCommandList;
 static DrawCallState ImmediateState;
 static Lifetime     ImmediateTextureLifetime;
 
+static VertexTransformDraw  BatchDraws[MAX_DRAWS_PER_FLUSH];
+static VertexTransformChunk BatchChunks[MAX_VERTEX_TRANSFORM_CHUNKS];
+static VertexTransformBatch Batch;
+static int                  TransformedChunks;
+
 static void FlushPendingDraws(bool);
 
 static int NumWorkerThreads()
@@ -71,6 +77,7 @@ static size_t EnginePersistenceMemorySize(int numThreads)
         + ExportBufferMemorySize(EXPORT_BUFFER_SIZE, EXPORT_BUFFER_MAX_REGIONS)
         + FrameBufferMemorySize()
         + ThreadPoolMemorySize(numThreads, THREAD_POOL_MAX_JOBS)
+        + ArenaPushSize(EXPORT_BUFFER_MAX_REGIONS * sizeof(ExportSpan))
         + TexturesBuiltinMemorySize()
         + ArenaPushSize(IMMEDIATE_COMMANDLIST_SIZE, DEFAULT_ALIGNMENT);
 }
@@ -115,9 +122,17 @@ void RasterizerInitialize(const RasterizerDesc& init)
     ThreadPool = ThreadPoolCreate(persistentMemory, numThreads, THREAD_POOL_MAX_JOBS);
     assert(ThreadPool != NULL);
 
-    size_t maxRegions = EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8);
-    ExportBuffer = ExportBufferCreate(persistentMemory, EXPORT_BUFFER_SIZE, maxRegions);
+    ExportBuffer = ExportBufferCreate(persistentMemory, EXPORT_BUFFER_SIZE, EXPORT_BUFFER_MAX_REGIONS);
     assert(ExportBuffer != NULL);
+
+    Batch.Draws = BatchDraws;
+    Batch.Chunks = BatchChunks;
+    Batch.NumChunks = 0;
+    Batch.MaxSpans = (int)EXPORT_BUFFER_MAX_REGIONS;
+    Batch.Spans = ArenaPushArray<ExportSpan>(persistentMemory, Batch.MaxSpans);
+    Batch.NumSpans.store(0, std::memory_order_relaxed);
+    assert(Batch.Spans != NULL);
+    TransformedChunks = 0;
 
     Frame = 0;
     for (int i = 0; i < 2; ++i) {
@@ -370,48 +385,140 @@ rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel)
     return mipData[y * mipWidth + x];
 }
 
-static void RunDrawTrianglesWireframe(const Range* range, rgba8 color)
+static void RunDrawTrianglesWireframe(const ExportSpan* spans, int numSpans, rgba8 color)
 {
-    int numTriangles = (range->Size / sizeof(ExportTriangle));
-    const ExportTriangle* triangles = (const ExportTriangle*)range->Ptr;
-    for (int i = 0; i < numTriangles; ++i)
+    const ExportTriangle* triangles = (const ExportTriangle*)ExportBufferBase(ExportBuffer);
+
+    for (int spanIndex = 0; spanIndex < numSpans; ++spanIndex)
     {
-        const ExportTriangle* triangle = &triangles[i];
-        if (!IsExportedTriangle(triangle) || DrawStates[triangle->DrawIndex].DrawMode != DrawMode::WIREFRAME) {
-            continue;
+        for (uint32_t i = spans[spanIndex].First; i < spans[spanIndex].First + spans[spanIndex].Count; ++i)
+        {
+            const ExportTriangle* triangle = &triangles[i];
+            if (!IsExportedTriangle(triangle) || DrawStates[triangle->DrawIndex].DrawMode != DrawMode::WIREFRAME) {
+                continue;
+            }
+
+            const int16_t* X = triangle->Setup.X;
+            const int16_t* Y = triangle->Setup.Y;
+
+            DrawLine(X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, color, 2);
+            DrawLine(X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, color, 2);
+            DrawLine(X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, color, 2);
         }
-
-        const int16_t* X = triangle->Setup.X;
-        const int16_t* Y = triangle->Setup.Y;
-
-        DrawLine(X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, color, 2);
-        DrawLine(X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, color, 2);
-        DrawLine(X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, color, 2);
     }
 }
 
-static void BinAndRasterize(bool parallel, const Range& range)
+static void BinAndRasterize(bool parallel, const ExportSpan* spans, int numSpans)
 {
-    if (RunTriangleBinning(parallel, &range))
+    const ExportTriangle* triangles = (const ExportTriangle*)ExportBufferBase(ExportBuffer);
+
+    if (RunTriangleBinning(parallel, triangles, spans, numSpans))
     {
-        RunRasterizeTriangles(parallel, &range);
+        RunRasterizeTriangles(parallel, triangles);
         return;
     }
 
-    size_t numTriangles = range.Size / sizeof(ExportTriangle);
-    assert(numTriangles > 1);
+    // bins overflowed, reduce the workload and retry: first try splitting the list of spans in half to preserve
+    // lerger contiguous ranges
+    if (numSpans > 1)
+    {
+        const int half = numSpans / 2;
+        BinAndRasterize(parallel, spans, half);
+        BinAndRasterize(parallel, spans + half, numSpans - half);
+        return;
+    }
 
-    size_t half = numTriangles / 2;
-    Range first = {
-        range.Ptr, half * sizeof(ExportTriangle)
-    };
-    BinAndRasterize(parallel, first);
+    // even a single span is too large. split it's primtives in half, this guarantees progress as long as the span
+    // contains more than one primitive
+    assert(numSpans == 1 && spans[0].Count > 1);
 
-    Range second = {
-        first.Ptr + first.Size,
-        (numTriangles - half) * sizeof(ExportTriangle)
+    const uint32_t half = spans[0].Count / 2;
+    const ExportSpan parts[2] =
+    {
+        { spans[0].Key, spans[0].First, half },
+        { spans[0].Key, spans[0].First + half, spans[0].Count - half }
     };
-    BinAndRasterize(parallel, second);
+
+    BinAndRasterize(parallel, &parts[0], 1);
+    BinAndRasterize(parallel, &parts[1], 1);
+}
+
+static void DrawExportedSpans()
+{
+    const int numSpans = Batch.NumSpans.load(std::memory_order_relaxed);
+    if (numSpans == 0) {
+        return;
+    }
+
+    BinAndRasterize(PendingParallel, Batch.Spans, numSpans);
+
+    if (PendingWireframe)
+    {
+        RasterSet2dTarget(false);
+        RunDrawTrianglesWireframe(Batch.Spans, numSpans, COLOR(0.1, 0.1, 0.1));
+        RasterSet2dTarget(true);
+    }
+
+    Batch.NumSpans.store(0, std::memory_order_relaxed);
+}
+
+static void TransformPendingDraws()
+{
+    bool retriedEmpty = false;
+
+    while (TransformedChunks < Batch.NumChunks)
+    {
+        const int firstSpan = Batch.NumSpans.load(std::memory_order_relaxed);
+        Batch.SpillKey.store(UINT64_MAX, std::memory_order_relaxed);
+
+        RunVertexTransform(PendingParallel, &Batch, TransformedChunks);
+
+        int numSpans = min(Batch.NumSpans.load(std::memory_order_relaxed), Batch.MaxSpans);
+        std::sort(Batch.Spans + firstSpan, Batch.Spans + numSpans, [](const ExportSpan& a, const ExportSpan& b) {
+            return a.Key < b.Key;
+        });
+
+        // if no spilling happened everything was transformed and we are done here
+        const uint64_t spillKey = Batch.SpillKey.load(std::memory_order_relaxed);
+        if (spillKey == UINT64_MAX)
+        {
+            Batch.NumSpans.store(numSpans, std::memory_order_relaxed);
+            TransformedChunks = Batch.NumChunks;
+            return;
+        }
+
+        // when a chunk stopped at it's spill poit (out of export-buffer space), discard spans belonging to chunks after
+        // the spilling chunk and transform then again after a export-buffer flush
+        const uint32_t spillChunk = (uint32_t)(spillKey >> 32);
+        const uint32_t exported = (uint32_t)spillKey;
+        while (numSpans > firstSpan && (uint32_t)(Batch.Spans[numSpans - 1].Key >> 32) > spillChunk) {
+            --numSpans;
+        }
+        Batch.NumSpans.store(numSpans, std::memory_order_relaxed);
+
+        // if the chunk can't make any progress, even after flushing th export-buffer, the chunk doesn't fit at all
+        // skip the chunk after a retry to avoid getting stuck with this chunk forever
+        const bool noProgress = numSpans == 0 && exported == 0 && (int)spillChunk == TransformedChunks;
+        assert(!(noProgress && retriedEmpty) && "vertex transform chunk does not fit the export buffer");
+        if (noProgress && retriedEmpty)
+        {
+            TransformedChunks = Batch.NumChunks;
+            return;
+        }
+        retriedEmpty = noProgress;
+
+        // process everything successfully exported so far, then retry the unfinished chunk
+        DrawExportedSpans();
+        ExportBufferReset(ExportBuffer, true);
+
+        // advance the spilling chunk past the primitives that where already exported
+        VertexTransformChunk& chunk = Batch.Chunks[spillChunk];
+        chunk.FirstPrimitive += exported;
+        chunk.NumPrimitives -= exported;
+
+        // resume from the spilling chunk
+        TransformedChunks = (int)spillKey;
+    }
 }
 
 static void FlushPendingDraws(bool resetExportBuffer)
@@ -420,46 +527,22 @@ static void FlushPendingDraws(bool resetExportBuffer)
         return;
     }
 
-    if (NumPendingDraws > 0)
-    {
-        FlushInProgress = true;
+    FlushInProgress = true;
 
-        for (Range range = ExportBufferReadPublished(ExportBuffer); range.Ptr != NULL; range = ExportBufferReadPublished(ExportBuffer))
-        {
-            BinAndRasterize(PendingParallel, range);
+    TransformPendingDraws();
+    DrawExportedSpans();
 
-            if (PendingWireframe)
-            {
-                RasterSet2dTarget(false);
-                RunDrawTrianglesWireframe(&range, COLOR(0.1, 0.1, 0.1));
-                RasterSet2dTarget(true);
-            }
-        }
+    NumPendingDraws = 0;
+    Batch.NumChunks = 0;
+    TransformedChunks = 0;
+    PendingParallel = false;
+    PendingWireframe = false;
 
-        NumPendingDraws = 0;
-        PendingParallel = false;
-        PendingWireframe = false;
-        FlushInProgress = false;
-    }
+    FlushInProgress = false;
 
     if (resetExportBuffer) {
         ExportBufferReset(ExportBuffer, true);
     }
-}
-
-static uint32_t RecordDrawState(bool parallel)
-{
-    if (NumPendingDraws == MAX_DRAWS_PER_FLUSH) {
-        FlushPendingDraws(true);
-    }
-
-    uint32_t drawIndex = NumPendingDraws++;
-
-    DrawStates[drawIndex] = ExecState;
-    PendingParallel |= parallel;
-    PendingWireframe |= (ExecState.DrawMode == DrawMode::WIREFRAME);
-
-    return drawIndex;
 }
 
 void BeginFrame()
@@ -474,40 +557,35 @@ static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
         return;
     }
 
-    VertexTransformSpillover spilloverBuffer;
+    const int numPrimitives = cmd->NumPrimitives;
+    int first = 0;
 
-    VertexTransformCommand command = {
-        .Data = cmd->Vertices,
-        .Indices = cmd->Indices,
-        .Layout = layout,
-        .DrawIndex = RecordDrawState(cmd->Parallel),
-        .Spillover = &spilloverBuffer
-    };
-
-    Matrix4Copy(cmd->Transform, command.ProjectionMatrix);
-
-    for (int first = 0; first < cmd->NumPrimitives; first += MAX_PRIMITIVES_PER_PASS)
+    while (first < numPrimitives)
     {
-        command.Indices = cmd->Indices + (size_t)first * 3;
-        spilloverBuffer.Count = 0;
-
-        RunVertexTransform(cmd->Parallel, min(cmd->NumPrimitives - first, MAX_PRIMITIVES_PER_PASS), &command);
-
-        while (spilloverBuffer.Count > 0)
-        {
-            int numEntries = spilloverBuffer.Count;
-            VertexTransformSpillover::Entry entries[VERTEX_TRANSFORM_MAX_LEFTOVERS];
-            memcpy(entries, spilloverBuffer.Entries, numEntries * sizeof(entries[0]));
-            spilloverBuffer.Count = 0;
-
+        if (NumPendingDraws == MAX_DRAWS_PER_FLUSH || Batch.NumChunks == MAX_VERTEX_TRANSFORM_CHUNKS) {
             FlushPendingDraws(true);
-            command.DrawIndex = RecordDrawState(cmd->Parallel);
+        }
 
-            for (int i = 0; i < numEntries; ++i)
+        const uint32_t drawIndex = NumPendingDraws++;
+        DrawStates[drawIndex] = ExecState;
+
+        VertexTransformDraw& draw = BatchDraws[drawIndex];
+        draw.Data = cmd->Vertices;
+        draw.Indices = cmd->Indices;
+        draw.Layout = layout;
+        draw.DrawIndex = drawIndex;
+        Matrix4Copy(cmd->Transform, draw.Transform);
+
+        PendingParallel |= cmd->Parallel;
+        PendingWireframe |= (ExecState.DrawMode == DrawMode::WIREFRAME);
+
+        // split the draw into fixed size chunks so vertex transformation can be distributed across worker threads and processed incrementally
+        for (; first < numPrimitives && Batch.NumChunks < MAX_VERTEX_TRANSFORM_CHUNKS; first += THREAD_GROUP_SIZE_VTRANSFORM)
+        {
+            BatchChunks[Batch.NumChunks++] =
             {
-                command.Indices = entries[i].Indices;
-                RunVertexTransform(cmd->Parallel, entries[i].NumPrimitives, &command);
-            }
+                drawIndex, (uint32_t)first, (uint32_t)min(THREAD_GROUP_SIZE_VTRANSFORM, numPrimitives - first)
+            };
         }
     }
 }
@@ -661,6 +739,8 @@ void ExecuteCommandList(const CommandList* list)
 
         ptr += header->Size;
     }
+
+    TransformPendingDraws();
 
     IsExecuting = false;
 }

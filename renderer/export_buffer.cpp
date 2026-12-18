@@ -166,6 +166,12 @@ size_t ExportBufferCapacity(ExportBufferHandle buffer)
     return buffer->Capacity;
 }
 
+uint8_t* ExportBufferBase(ExportBufferHandle buffer)
+{
+    assert(buffer != NULL);
+    return buffer->Memory;
+}
+
 size_t ExportBufferAvailableBytes(ExportBufferHandle buffer)
 {
     if (!buffer) {

@@ -132,12 +132,24 @@ static vec2 TexCoordDefault = { 0, 0 };
 static vec3 ColorDefault = { 0, 0, 0 };
 static vec3 NormalDefault = { 0, 0, 0 };
 
-static void RunVertexTransform_(size_t id, int start, int end, void* context)
+static void UpdateSpillKey(VertexTransformBatch* batch, uint64_t key)
 {
+    auto& spillKey = batch->SpillKey;
+    uint64_t current = spillKey.load(std::memory_order_relaxed);
+
+    while (key < current && !spillKey.compare_exchange_weak(current, key, std::memory_order_relaxed)) 
+    {
+        /* just wait */
+    }
+}
+
+static void TransformChunk(VertexTransformBatch* batch, int chunkIndex)
+{
+    const VertexTransformChunk chunk = batch->Chunks[chunkIndex];
+    VertexTransformDraw* draw = &batch->Draws[chunk.Draw];
+
     // setup vertex attribute streams
-    VertexTransformCommand command1 = *(VertexTransformCommand*)context;
-    VertexTransformCommand* command = &command1;
-    const InputLayout* layout = command->Layout;
+    const InputLayout* layout = draw->Layout;
     size_t stride = layout->Stride;
 
     const InputElementDescriptor* inputElementPosition = layout->Position;
@@ -147,23 +159,30 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
     const InputElementDescriptor* inputElementColor    = layout->Color;
     const InputElementDescriptor* inputElementNormal   = layout->Normal;
 
-    int index = start;
+    const ExportTriangle* exportBase = (const ExportTriangle*)ExportBufferBase(ExportBuffer);
+    const uint64_t chunkKey = (uint64_t)chunkIndex << 32;
+
+    int index = (int)chunk.FirstPrimitive;
+    const int end = index + (int)chunk.NumPrimitives;
     int allocationHint = 0;
+    uint32_t reservation = 0;
 
     do {
         // allocate a chunk of memory for our transformed vertex exports
         int allocatedTriangleCount = allocationHint > 0 ? allocationHint : (end - index);
         const Range* range = ExportBufferReserve(ExportBuffer, allocatedTriangleCount * sizeof(ExportTriangle));
 
-        if (range == NULL)
+        const int slot = range != NULL ? batch->NumSpans.fetch_add(1, std::memory_order_relaxed) : batch->MaxSpans;
+        if (slot >= batch->MaxSpans)
         {
-            VertexTransformSpillover* leftovers = command->Spillover;
-            int slot = leftovers->Count.fetch_add(1, std::memory_order_relaxed);
-            assert(slot < VERTEX_TRANSFORM_MAX_LEFTOVERS);
-            leftovers->Entries[slot].Indices = command->Indices + (size_t)index * 3;
-            leftovers->Entries[slot].NumPrimitives = end - index;
+            UpdateSpillKey(batch, chunkKey | (uint32_t)(index - (int)chunk.FirstPrimitive));
             return;
         }
+
+        ExportSpan& span = batch->Spans[slot];
+        span.Key = chunkKey | reservation++;
+        span.First = (uint32_t)((const ExportTriangle*)range->Ptr - exportBase);
+        span.Count = (uint32_t)(range->Size / sizeof(ExportTriangle));
 
         ExportTriangle* exportPtr = (ExportTriangle*)range->Ptr;
         ExportTriangle* exportEndPtr = (ExportTriangle*)(range->Ptr + range->Size);
@@ -172,14 +191,14 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
 
         for (; index < end && exportPtr < exportEndPtr; ++index)
         {
-            float* pos0 = (float*)InputStreamElementPtr(command->Data, inputElementPosition, stride, command->Indices[index * 3 + 0]);
-            float* pos1 = (float*)InputStreamElementPtr(command->Data, inputElementPosition, stride, command->Indices[index * 3 + 1]);
-            float* pos2 = (float*)InputStreamElementPtr(command->Data, inputElementPosition, stride, command->Indices[index * 3 + 2]);
+            float* pos0 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, draw->Indices[index * 3 + 0]);
+            float* pos1 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, draw->Indices[index * 3 + 1]);
+            float* pos2 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, draw->Indices[index * 3 + 2]);
 
             vec4 pos[3];
-            Matrix4MulVec3(command->ProjectionMatrix, pos0, 1, pos[0]);
-            Matrix4MulVec3(command->ProjectionMatrix, pos1, 1, pos[1]);
-            Matrix4MulVec3(command->ProjectionMatrix, pos2, 1, pos[2]);
+            Matrix4MulVec3(draw->Transform, pos0, 1, pos[0]);
+            Matrix4MulVec3(draw->Transform, pos1, 1, pos[1]);
+            Matrix4MulVec3(draw->Transform, pos2, 1, pos[2]);
 
             // compute vertex outcode for trivial reject
             uint8_t out0 = VertexOutcode(pos[0]);
@@ -198,19 +217,19 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
                   *norm[3] = { NormalDefault, NormalDefault, NormalDefault };
 
             if (inputElementTexcoord) {
-                tex[0] = (float*)InputStreamElementPtr(command->Data, inputElementTexcoord, stride, command->Indices[index * 3 + 0]);
-                tex[1] = (float*)InputStreamElementPtr(command->Data, inputElementTexcoord, stride, command->Indices[index * 3 + 1]);
-                tex[2] = (float*)InputStreamElementPtr(command->Data, inputElementTexcoord, stride, command->Indices[index * 3 + 2]);
+                tex[0] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, draw->Indices[index * 3 + 0]);
+                tex[1] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, draw->Indices[index * 3 + 1]);
+                tex[2] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, draw->Indices[index * 3 + 2]);
             }
             if (inputElementColor) {
-                col[0] = (float*)InputStreamElementPtr(command->Data, inputElementColor, stride, command->Indices[index * 3 + 0]);
-                col[1] = (float*)InputStreamElementPtr(command->Data, inputElementColor, stride, command->Indices[index * 3 + 1]);
-                col[2] = (float*)InputStreamElementPtr(command->Data, inputElementColor, stride, command->Indices[index * 3 + 2]);
+                col[0] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, draw->Indices[index * 3 + 0]);
+                col[1] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, draw->Indices[index * 3 + 1]);
+                col[2] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, draw->Indices[index * 3 + 2]);
             }
             if (inputElementNormal) {
-                norm[0] = (float*)InputStreamElementPtr(command->Data, inputElementNormal, stride, command->Indices[index * 3 + 0]);
-                norm[1] = (float*)InputStreamElementPtr(command->Data, inputElementNormal, stride, command->Indices[index * 3 + 1]);
-                norm[2] = (float*)InputStreamElementPtr(command->Data, inputElementNormal, stride, command->Indices[index * 3 + 2]);
+                norm[0] = (float*)InputStreamElementPtr(draw->Data, inputElementNormal, stride, draw->Indices[index * 3 + 0]);
+                norm[1] = (float*)InputStreamElementPtr(draw->Data, inputElementNormal, stride, draw->Indices[index * 3 + 1]);
+                norm[2] = (float*)InputStreamElementPtr(draw->Data, inputElementNormal, stride, draw->Indices[index * 3 + 2]);
             }
 
             ClipVertex input[3], clipped[12];
@@ -274,7 +293,7 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
                 ExportClipVertexAttributes(v0, &exportPtr->Vertex[0]);
                 ExportClipVertexAttributes(v1, &exportPtr->Vertex[1]);
                 ExportClipVertexAttributes(v2, &exportPtr->Vertex[2]);
-                exportPtr->DrawIndex = command->DrawIndex;
+                exportPtr->DrawIndex = draw->DrawIndex;
 
                 ++exportPtr;
 
@@ -291,18 +310,25 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
     } while (index < end); // // previously allocated range is full but still vertices left to transform.. let's start over
 }
 
-void RunVertexTransform(bool parallelize, int numPrimitives, VertexTransformCommand* command)
+static void TransformChunks(size_t id, int chunkStart, int chunkEnd, void* context)
+{
+    VertexTransformBatch* batch = (VertexTransformBatch*)context;
+    for (int chunk = chunkStart; chunk < chunkEnd; ++chunk) {
+        TransformChunk(batch, chunk);
+    }
+}
+
+void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int firstChunk)
 {
     PROFILE_AUTO("Vertex Transform");
-    if (parallelize && numPrimitives > 2 * THREAD_GROUP_SIZE_VTRANSFORM)
+
+    const int numChunk = batch->NumChunks - firstChunk;
+    if (parallelize && numChunk > 2)
     {
-        ParallelFor(ThreadPool, 0, numPrimitives, THREAD_GROUP_SIZE_VTRANSFORM, &RunVertexTransform_, true, command);
+        ParallelFor(ThreadPool, firstChunk, batch->NumChunks, 1, &TransformChunks, true, batch);
     }
     else
     {
-        for (int start = 0; start < numPrimitives; start += THREAD_GROUP_SIZE_VTRANSFORM)
-        {
-            RunVertexTransform_(0, start, min(start + THREAD_GROUP_SIZE_VTRANSFORM, numPrimitives), command);
-        }
+        TransformChunks(0, firstChunk, batch->NumChunks, batch);
     }
 }

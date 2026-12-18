@@ -9,6 +9,9 @@
 
 #include <bit>
 
+#define BINNING_MAX_SLICES      128
+#define BINNING_MIN_SLICE_SIZE  512
+
 struct MacroBinEntry
 {
     int            TriangleIndex;
@@ -25,9 +28,13 @@ struct MacroTileBin
 struct BinningContext
 {
     const ExportTriangle* Triangles;
+    const ExportSpan*     Spans;
+    int                   NumSpans;
     int                   NumTriangles;
     int                   NumSlices;
     int                   SliceSize;
+    int                   SliceSpan[BINNING_MAX_SLICES];
+    int                   SliceSpanOffset[BINNING_MAX_SLICES];
 };
 
 struct TileMasks
@@ -37,9 +44,6 @@ struct TileMasks
 };
 
 static_assert(MACRO_TILE_SIZE_IN_TILES* MACRO_TILE_SIZE_IN_TILES <= 64, "tile masks need one bit per micro tile");
-
-#define BINNING_MAX_SLICES      128
-#define BINNING_MIN_SLICE_SIZE  512
 
 ScreenTile            TileBins[MAX_TILES];
 static MacroTileBin   MacroTileBins[MAX_MACRO_TILES];
@@ -95,6 +99,34 @@ static PJD_INLINE bool TileRange(const TriSetup& setup, int tileWidth, int tileH
 }
 
 template<bool WritePass>
+static PJD_INLINE void BinTriangleIntoMacroTiles(const ExportTriangle* triangle, int triangleIndex, int* offsets)
+{
+    if (!IsExportedTriangle(triangle)) {
+        return;
+    }
+
+    int minTileX, minTileY, maxTileX, maxTileY;
+    if (!TileRange(triangle->Setup, TILE_WIDTH, TILE_HEIGHT, 0, 0, PJD_FB_WIDTH, PJD_FB_HEIGHT, &minTileX, &minTileY, &maxTileX, &maxTileY)) {
+        return;
+    }
+
+    const MacroBinEntry entry = { triangleIndex, (uint16_t)minTileX, (uint16_t)minTileY, (uint16_t)maxTileX, (uint16_t)maxTileY };
+
+    for (int ty = minTileY / MACRO_TILE_SIZE_IN_TILES; ty <= maxTileY / MACRO_TILE_SIZE_IN_TILES; ++ty)
+    {
+        for (int tx = minTileX / MACRO_TILE_SIZE_IN_TILES; tx <= maxTileX / MACRO_TILE_SIZE_IN_TILES; ++tx)
+        {
+            const int macroTileIndex = ty * MACRO_TILE_COUNT_X + tx;
+            if constexpr (WritePass) {
+                MacroBinArena[offsets[macroTileIndex]++] = entry;
+            } else {
+                ++offsets[macroTileIndex];
+            }
+        }
+    }
+}
+
+template<bool WritePass>
 static void BinSliceIntoMacroTiles(const BinningContext* binning, int slice)
 {
     int* offsets = SliceOffsets[slice];
@@ -103,34 +135,18 @@ static void BinSliceIntoMacroTiles(const BinningContext* binning, int slice)
         memset(offsets, 0, sizeof(SliceOffsets[0]));
     }
 
-    const int start = slice * binning->SliceSize;
-    const int end = min(start + binning->SliceSize, binning->NumTriangles);
+    int remaining = min(binning->SliceSize, binning->NumTriangles - slice * binning->SliceSize);
+    int spanIndex = binning->SliceSpan[slice];
+    int spanOffset = binning->SliceSpanOffset[slice];
 
-    for (int i = start; i < end; ++i)
+    for (; remaining > 0; ++spanIndex, spanOffset = 0)
     {
-        const ExportTriangle* triangle = &binning->Triangles[i];
-        if (!IsExportedTriangle(triangle)) {
-            continue;
-        }
+        const ExportSpan& span = binning->Spans[spanIndex];
+        const int count = min((int)span.Count - spanOffset, remaining);
+        remaining -= count;
 
-        int minTileX, minTileY, maxTileX, maxTileY;
-        if (!TileRange(triangle->Setup, TILE_WIDTH, TILE_HEIGHT, 0, 0, PJD_FB_WIDTH, PJD_FB_HEIGHT, &minTileX, &minTileY, &maxTileX, &maxTileY)) {
-            continue;
-        }
-
-        const MacroBinEntry entry = { i, (uint16_t)minTileX, (uint16_t)minTileY, (uint16_t)maxTileX, (uint16_t)maxTileY };
-
-        for (int ty = minTileY / MACRO_TILE_SIZE_IN_TILES; ty <= maxTileY / MACRO_TILE_SIZE_IN_TILES; ++ty)
-        {
-            for (int tx = minTileX / MACRO_TILE_SIZE_IN_TILES; tx <= maxTileX / MACRO_TILE_SIZE_IN_TILES; ++tx)
-            {
-                const int macroTileIndex = ty * MACRO_TILE_COUNT_X + tx;
-                if constexpr (WritePass) {
-                    MacroBinArena[offsets[macroTileIndex]++] = entry;
-                } else {
-                    ++offsets[macroTileIndex];
-                }
-            }
+        for (int i = (int)span.First + spanOffset, spanEnd = i + count; i < spanEnd; ++i) {
+            BinTriangleIntoMacroTiles<WritePass>(&binning->Triangles[i], i, offsets);
         }
     }
 }
@@ -298,7 +314,7 @@ static void BinMacroTileIntoTiles(size_t id, int macroTileStart, int macroTileEn
     }
 }
 
-bool RunTriangleBinning(bool parallelize, const Range* range)
+bool RunTriangleBinning(bool parallelize, const ExportTriangle* triangles, const ExportSpan* spans, int numSpans)
 {
     PROFILE_AUTO("Triangle Binning");
     
@@ -313,10 +329,28 @@ bool RunTriangleBinning(bool parallelize, const Range* range)
     BinOverflow.store(false, std::memory_order_relaxed);
 
     BinningContext context;
-    context.Triangles = (const ExportTriangle*)range->Ptr;
-    context.NumTriangles = (int)(range->Size / sizeof(ExportTriangle));
+    context.Triangles = triangles;
+    context.Spans = spans;
+    context.NumSpans = numSpans;
+    context.NumTriangles = 0;
+
+    for (int i = 0; i < numSpans; ++i) {
+        context.NumTriangles += (int)spans[i].Count;
+    }
     context.NumSlices = max(1, min(ROUND_UP_DIV_INT(context.NumTriangles, BINNING_MIN_SLICE_SIZE), BINNING_MAX_SLICES));
     context.SliceSize = ROUND_UP_DIV_INT(context.NumTriangles, context.NumSlices);
+
+    for (int slice = 0, spanIndex = 0, spanStart = 0; slice < context.NumSlices; ++slice)
+    {
+        const int sliceStart = slice * context.SliceSize;
+        while (spanIndex < numSpans - 1 && spanStart + (int)spans[spanIndex].Count <= sliceStart)
+        {
+            spanStart += (int)spans[spanIndex].Count;
+            ++spanIndex;
+        }
+        context.SliceSpan[slice] = spanIndex;
+        context.SliceSpanOffset[slice] = sliceStart - spanStart;
+    }
 
     if (parallelize) ParallelFor(ThreadPool, 0, context.NumSlices, 1, &CountMacroTiles, true, &context);
     else CountMacroTiles(0, 0, context.NumSlices, &context);

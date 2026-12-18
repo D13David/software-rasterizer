@@ -16,6 +16,7 @@ size_t ExportBufferMemorySize(size_t capacity, size_t maxRanges);
 ExportBufferHandle ExportBufferCreate(struct Arena* allocator, size_t capacity, size_t maxRanges);
 void ExportBufferDestroy(ExportBufferHandle buffer);
 size_t ExportBufferCapacity(ExportBufferHandle buffer);
+uint8_t* ExportBufferBase(ExportBufferHandle buffer);
 size_t ExportBufferAvailableBytes(ExportBufferHandle buffer);
 size_t ExportBufferAvailableRanges(ExportBufferHandle buffer);
 void ExportBufferReset(ExportBufferHandle buffer, bool forceFlush);
