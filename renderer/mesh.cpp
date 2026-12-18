@@ -1,6 +1,7 @@
 #include "renderer/mesh.h"
 #include "renderer/raster_internal.h"
 #include "renderer/resources_internal.h"
+#include "renderer/commandlist.h"
 #include "common/handle_pool.h"
 
 #define MESH_MAX_INPUT_ELEMENTS 3
@@ -196,7 +197,7 @@ InputLayoutHandle MeshGetInputLayout(MeshHandle mesh)
     return slot != NULL ? slot->Layout : InputLayoutHandle::INVALID;
 }
 
-void MeshDraw(MeshHandle mesh, mat4 worldViewProj, bool parallel)
+void MeshDraw(CommandList* commandList, MeshHandle mesh, mat4 worldViewProj, bool parallel)
 {
     MeshSlot* slot = MeshPool.Get(mesh);
     if (slot == NULL) {
@@ -208,7 +209,7 @@ void MeshDraw(MeshHandle mesh, mat4 worldViewProj, bool parallel)
     for (int i = 0; i < slot->NumSurfaces; ++i)
     {
         const MeshSurfaceDesc* surface = &slot->Surfaces[i];
-        SetTexture(surface->Texture);
-        DrawTriangleList(vertices, surface->IndexBuffer, surface->NumPrimitives, worldViewProj, parallel);
+        CmdSetTexture(commandList, surface->Texture);
+        CmdDrawTriangleList(commandList, vertices, surface->IndexBuffer, surface->NumPrimitives, worldViewProj, parallel);
     }
 }

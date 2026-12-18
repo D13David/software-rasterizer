@@ -16,9 +16,6 @@
 #define EXPORT_BUFFER_MAX_REGIONS (EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8))
 #define THREAD_POOL_MAX_JOBS (1024 * 32)
 
-#define IMMEDIATE_COMMANDLIST_SIZE (1024 * 1024)
-#define IMMEDIATE_COMMANDLIST_HEADROOM 1024
-
 extern bool ShowPerformanceMetrics;
 
 RasterContext       Ctx;
@@ -34,7 +31,6 @@ static float*       DepthBuffer;
 static int          Frame;
 
 static uint32_t     NumPendingDraws;
-static bool         PendingParallel;
 static bool         PendingWireframe;
 static bool         FlushInProgress;
 
@@ -84,19 +80,7 @@ static size_t EnginePersistenceMemorySize(int numThreads)
         + FrameBufferMemorySize()
         + ThreadPoolMemorySize(numThreads, THREAD_POOL_MAX_JOBS)
         + ArenaPushSize(EXPORT_BUFFER_MAX_REGIONS * sizeof(ExportSpan))
-        + TexturesBuiltinMemorySize()
-        + ArenaPushSize(IMMEDIATE_COMMANDLIST_SIZE, DEFAULT_ALIGNMENT);
-}
-
-static void SetDefaultDrawState(DrawCallState* state, Lifetime* textureLifetime)
-{
-    assert(state != NULL && textureLifetime != NULL);
-    state->PixelShader = ShadePixelDefault;
-    state->ShaderCanDiscard = false;
-    TextureResolve(TextureGetCheckerboard(), &state->Texture, textureLifetime);
-    state->Filter = TextureFilter::NEAREST;
-    state->DrawMode = DrawMode::SOLID;
-    state->DepthWriteEnabled = true;
+        + TexturesBuiltinMemorySize();
 }
 
 void RasterizerInitialize(const RasterizerDesc& init)
@@ -167,13 +151,7 @@ void RasterizerInitialize(const RasterizerDesc& init)
 
     CHECKED(TexturesCreateBuiltins());
     
-    void* immediateMemory = ArenaPush(persistentMemory, IMMEDIATE_COMMANDLIST_SIZE, DEFAULT_ALIGNMENT);
-    assert(immediateMemory);
-    CommandListInitialize(&ImmediateCommandList, immediateMemory, IMMEDIATE_COMMANDLIST_SIZE);
-    SetDefaultDrawState(&ImmediateState, &ImmediateTextureLifetime);
-
     NumPendingDraws = 0;
-    PendingParallel = false;
     PendingWireframe = false;
     FlushInProgress = false;
     IsExecuting = false;
@@ -195,50 +173,6 @@ void RasterizerDestroy()
     ResourcesDestroy();
 }
 
-//-----------------------------------------------------------------------------
-// Immediate API
-//-----------------------------------------------------------------------------
-static void RecordDefaultState(CommandList* list)
-{
-    SetDefaultDrawState(&ImmediateState, &ImmediateTextureLifetime);
-    CmdSetTextureView(list, ImmediateState.Texture, ImmediateTextureLifetime);
-}
-static CommandList* Immediate()
-{
-    if (CommandListRemaining(&ImmediateCommandList) < IMMEDIATE_COMMANDLIST_HEADROOM) {
-        SubmitImmediateCommands();
-    }
-
-    if (ImmediateCommandList.NumCommands == 0) {
-        RecordDefaultState(&ImmediateCommandList);
-    }
-
-    return &ImmediateCommandList;
-}
-void SubmitImmediateCommands()
-{
-    if (IsExecuting || ImmediateCommandList.NumCommands == 0) {
-        return;
-    }
-
-    assert(CommandListIsValid(&ImmediateCommandList));
-    ExecuteCommandList(&ImmediateCommandList);
-    CommandListReset(&ImmediateCommandList);
-}
-
-void SetPipeline(PipelineHandle pipeline)
-{
-    CmdSetPipeline(&ImmediateCommandList, pipeline);
-}
-
-void SetTexture(TextureHandle texture)
-{
-    if (!TextureResolve(texture, &ImmediateState.Texture, &ImmediateTextureLifetime)) {
-        TextureResolve(TextureGetCheckerboard(), &ImmediateState.Texture, &ImmediateTextureLifetime);
-    }
-    CmdSetTextureView(&ImmediateCommandList, ImmediateState.Texture, ImmediateTextureLifetime);
-}
-
 void SetWireframeOverlay(bool enabled)
 {
     WireframeOverlay = enabled;
@@ -251,26 +185,9 @@ void SetDebugMode(DebugMode mode)
 }
 #endif
 
-void Clear(rgba8 color)
-{
-    CmdClear(Immediate(), color);
-}
-
-void DrawTriangleList(BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel)
-{
-    CmdDrawTriangleList(&ImmediateCommandList, vertices, indices, numPrimivives, transform, parallel);
-}
-
 void FlushDraws()
 {
-    SubmitImmediateCommands();
     FlushPendingDraws(true);
-}
-
-void ResolveFrameBuffer()
-{
-    CmdResolve(Immediate());
-    SubmitImmediateCommands();
 }
 
 void GetViewport(uint32_t* width, uint32_t* height)
@@ -432,7 +349,7 @@ static void DrawExportedSpans()
         return;
     }
 
-    BinAndRasterize(PendingParallel, Batch.Spans, numSpans);
+    BinAndRasterize(true, Batch.Spans, numSpans);
 
     if (PendingWireframe)
     {
@@ -469,7 +386,7 @@ static void TransformPendingDraws()
         Batch.SpillKey.store(UINT64_MAX, std::memory_order_relaxed);
 
         RENDER_STATS_ONLY(VertexTransformStats stats);
-        RunVertexTransform(PendingParallel, &Batch, TransformedChunks RENDER_STATS_ONLY_ARG(&stats));
+        RunVertexTransform(true, &Batch, TransformedChunks RENDER_STATS_ONLY_ARG(&stats));
 
         int numSpans = min(Batch.NumSpans.load(std::memory_order_relaxed), Batch.MaxSpans);
         std::sort(Batch.Spans + firstSpan, Batch.Spans + numSpans, [](const ExportSpan& a, const ExportSpan& b) {
@@ -536,7 +453,6 @@ static void FlushPendingDraws(bool resetExportBuffer)
     NumPendingDraws = 0;
     Batch.NumChunks = 0;
     TransformedChunks = 0;
-    PendingParallel = false;
     PendingWireframe = false;
 
     FlushInProgress = false;
@@ -585,7 +501,6 @@ static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
         draw.DrawIndex = drawIndex;
         Matrix4Copy(cmd->Transform, draw.Transform);
 
-        PendingParallel |= cmd->Parallel;
         PendingWireframe |= (state.DrawMode == DrawMode::WIREFRAME);
 
         // split the draw into fixed size chunks so vertex transformation can be distributed across worker threads and processed incrementally
@@ -720,7 +635,7 @@ void ExecuteCommandList(const CommandList* list)
             ExecPipeline = ((const CmdDataSetPipeline*)ptr)->Pipeline;
             break;
         case CmdType::SETTEXTURE:
-            ExecTexture = ((const CmdDataSetSetTexture*)ptr)->View;
+            ExecTexture = ((const CmdDataSetTexture*)ptr)->View;
             break;
         case CmdType::DRAWTRIANGLELIST:
             ExecuteDrawTriangleList((const CmdDataDrawTriangleList*)ptr);
@@ -735,8 +650,6 @@ void ExecuteCommandList(const CommandList* list)
 
         ptr += header->Size;
     }
-
-    TransformPendingDraws();
 
     IsExecuting = false;
 }

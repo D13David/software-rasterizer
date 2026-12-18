@@ -39,7 +39,7 @@ PJD_BEGIN_COMMAND(SetPipeline, SETPIPELINE)
     const Pipeline* Pipeline;
 PJD_END_COMMAND()
 
-PJD_BEGIN_COMMAND(SetSetTexture, SETTEXTURE)
+PJD_BEGIN_COMMAND(SetTexture, SETTEXTURE)
     TextureView View;
 PJD_END_COMMAND()
 
@@ -83,9 +83,6 @@ static PJD_INLINE size_t CommandListRemaining(CommandList* list)
 
 void CommandListInitialize(CommandList* list, void* memory, size_t capacity);
 
-void CmdSetTextureView(CommandList* list, const TextureView& view, Lifetime lifetime);
-
 void ExecuteCommandList(const CommandList* list);
-void SubmitImmediateCommands();
 
 #endif // PJD_RENDERER_COMMANDLIST_INTERNAL_H

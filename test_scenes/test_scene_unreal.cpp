@@ -4,6 +4,7 @@
 #include "renderer/mesh.h"
 #include "test_scenes/uarch_loader.h"
 #include "renderer/texture_loader.h"
+#include "renderer/commandlist.h"
 
 #if PJD_ACTIVE_SCENE == TEST_SCENE_UNREAL
 
@@ -96,7 +97,7 @@ static void DrawMesh(MeshHandle mesh, PipelineHandle pipeline, float tx, float t
     MeshDraw(mesh, WorldViewProj, true);
 }
 
-void SceneRenderFrame()
+void SceneRenderFrame(CommandList* commandList)
 {
     {
         PROFILE_AUTO("Update Animations");

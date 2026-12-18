@@ -46,8 +46,6 @@ void CommandListSubmit(const CommandList* list)
 {
     assert(list != NULL);
 
-    SubmitImmediateCommands();
-
     if (list->Overflowed)
     {
         Trace("command list overflowed (%zu bytes), cannot be submitted\n", list->Capacity);
@@ -117,13 +115,6 @@ void CmdSetPipeline(CommandList* list, PipelineHandle pipeline)
         }
     }
 }
-void CmdSetTextureView(CommandList* list, const TextureView& view, Lifetime lifetime)
-{
-    if (auto* cmd = CommandListRecord<CmdDataSetSetTexture>(list))
-    {
-        cmd->View = view;
-    }
-}
 void CmdSetTexture(CommandList* list, TextureHandle texture)
 {
     TextureView view;
@@ -131,7 +122,12 @@ void CmdSetTexture(CommandList* list, TextureHandle texture)
     if (!TextureResolve(texture, &view, &lifetime)) {
         TextureResolve(TextureGetCheckerboard(), &view, &lifetime);
     }
-    CmdSetTextureView(list, view, lifetime);
+    
+    if (auto* cmd = CommandListRecord<CmdDataSetTexture>(list))
+    {
+        cmd->View = view;
+        CommandListReference(list, lifetime);
+    }
 }
 void CmdResolve(CommandList* list)
 {

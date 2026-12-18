@@ -18,13 +18,14 @@
 #include "renderer/raster_debug.h"
 #include "renderer/texture_loader.h"
 #include "renderer/resources.h"
+#include "renderer/commandlist.h"
 
 #define FPS_METER_WIDTH 200
 #define FPS_METER_HEIGHT 70
 
 extern bool SceneInitialize();
 extern void SceneDestroy();
-extern void SceneRenderFrame();
+extern void SceneRenderFrame(struct CommandList*);
 extern void SceneRenderOverlay2D();
 
 bool ShowPerformanceMetrics = true;
@@ -93,6 +94,12 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
             .FrameBufferPtr = frameBuffer
         });
 
+    CommandList* cmdBuffer = CommandListCreate(Lifetime::PERSISTENT, PJD_FRAME_COMMAND_LIST_SIZE);
+    if (cmdBuffer == NULL)
+    {
+        MessageBoxA(NULL, "Failed to create the frame command list", "Error", MB_OK | MB_ICONERROR);
+        return 0;
+    }
 
     if (!SceneInitialize()) {
         MessageBox(NULL, L"Failed to load mesh", L"Error", MB_OK | MB_ICONERROR);
@@ -119,11 +126,16 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         BeginFrame();
 
         {
-            PROFILE_AUTO("Scene Frame Render");
-            SceneRenderFrame();
+            PROFILE_AUTO("Scene Frame Record");
+            CommandListReset(cmdBuffer);
+            SceneRenderFrame(cmdBuffer);
+            CmdResolve(cmdBuffer);
         }
-        
-        ResolveFrameBuffer();
+
+        {
+            PROFILE_AUTO("Scene Frame Render");
+            CommandListSubmit(cmdBuffer);
+        }
 
         // draw directly to screen after resolve
         RasterMode2D(true);

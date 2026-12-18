@@ -10,19 +10,11 @@
 void RasterizerInitialize(const RasterizerDesc& init);
 void RasterizerDestroy();
 
-void SetPipeline(PipelineHandle pipeline);
-void SetTexture(TextureHandle texture);
-
 void GetViewport(uint32_t* width, uint32_t* height);
 
 void BeginFrame();
 
-void Clear(rgba8 color);
-void DrawTriangleList(BufferHandle vertexBuffer, BufferHandle indexBuffer, int numPrimitives, mat4 proj, bool parallel);
-
 void FlushDraws();
-
-void ResolveFrameBuffer();
 
 void SaveScreenshot(const char* filename);
 

@@ -10,11 +10,12 @@
 // change this to change scene
 #define PJD_ACTIVE_SCENE TEST_SCENE_TR3
 
-extern bool WireFrameOverlay;
 extern float DeltaTime;
 
 #define PJD_FB_WIDTH 1920
 #define PJD_FB_HEIGHT 1080
 #define PJD_FULL_SCREEN TRUE
+
+#define PJD_FRAME_COMMAND_LIST_SIZE (4 * 1024 * 1024)
 
 #endif // PJD_SHARED_H

@@ -4,6 +4,7 @@
 #include "renderer/raster.h"
 #include "renderer/raster2d.h"
 #include "renderer/resources.h"
+#include "renderer/commandlist.h"
 #include "external/thirteen.h"
 
 #include <unordered_map>
@@ -840,9 +841,9 @@ static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, boo
     return RGBA8Mul(color, vertexColor);
 }
 
-static void RenderBatches(bool depthWrite)
+static void RenderBatches(CommandList* commandList, bool depthWrite)
 {
-    SetPipeline(Pipelines[LightmapsOnly ? TR3_SHADER_LIGHTMAP : TR3_SHADER_LIT][depthWrite]);
+    CmdSetPipeline(commandList, Pipelines[LightmapsOnly ? TR3_SHADER_LIGHTMAP : TR3_SHADER_LIT][depthWrite]);
 
     // draw opaque
     for (int page = 0; page < TRIANGLE_BUCKETS; ++page)
@@ -852,10 +853,11 @@ static void RenderBatches(bool depthWrite)
             continue;
         }
 
-        SetTexture(TexturePage[page]);
+        CmdSetTexture(commandList, TexturePage[page]);
 
-        DrawTriangleList
+        CmdDrawTriangleList
         (
+            commandList,
             BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
             BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
             batch->NumIndices / 3,
@@ -864,7 +866,7 @@ static void RenderBatches(bool depthWrite)
         );
     }
 
-    SetPipeline(Pipelines[TR3_SHADER_ALPHA_TEST][depthWrite]);
+    CmdSetPipeline(commandList, Pipelines[TR3_SHADER_ALPHA_TEST][depthWrite]);
 
     // draw alpha tested
     for (int page = 0; page < TRIANGLE_BUCKETS; ++page)
@@ -874,10 +876,11 @@ static void RenderBatches(bool depthWrite)
             continue;
         }
 
-        SetTexture(TexturePage[page]);
+        CmdSetTexture(commandList, TexturePage[page]);
 
-        DrawTriangleList
+        CmdDrawTriangleList
         (
+            commandList,
             BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
             BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
             batch->NumIndices / 3,
@@ -1015,7 +1018,7 @@ static void DrawPlane(vec3 v0, vec3 v1, vec3 v2, vec3 v3)
     }
 }
 
-static void RenderScene()
+static void RenderScene(CommandList* commandList)
 {
     UpdateAnimatedTextures();
 
@@ -1039,7 +1042,7 @@ static void RenderScene()
     }
 #endif // RENDER_SKY
 
-    RenderBatches(false);
+    RenderBatches(commandList, false);
 
     // not ideal :)
     InitializeBatches();
@@ -1080,7 +1083,7 @@ static void RenderScene()
 #endif
     }
 
-    RenderBatches(true);
+    RenderBatches(commandList, true);
 
     //RasterMode2D(false);
     ////for (int i = 0; i < sizeof(roomList) / sizeof(int); ++i)
@@ -1208,14 +1211,14 @@ static void HandleInput()
     Matrix4CreateMatrixPerspectiveFovLH(45.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 3, 300, ProjectionMatrix);
 }
 
-void SceneRenderFrame()
+void SceneRenderFrame(CommandList* commandList)
 {
     HandleInput();
 
-    Clear(RGB(255, 255, 0));
+    CmdClear(commandList, RGB(255, 255, 0));
 
     InitializeBatches();
-    RenderScene();
+    RenderScene(commandList);
 }
 
 void SceneRenderOverlay2D()
