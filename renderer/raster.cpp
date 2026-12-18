@@ -49,6 +49,9 @@ static Lifetime     ImmediateTextureLifetime;
 
 static VertexTransformDraw  BatchDraws[MAX_DRAWS_PER_FLUSH];
 static VertexTransformChunk BatchChunks[MAX_VERTEX_TRANSFORM_CHUNKS];
+#if PJD_USE_RENDER_STATS
+static VertexTransformStats BatchChunkStats[MAX_VERTEX_TRANSFORM_CHUNKS];
+#endif // PJD_USE_RENDER_STATS
 static VertexTransformBatch Batch;
 static int                  TransformedChunks;
 
@@ -130,6 +133,9 @@ void RasterizerInitialize(const RasterizerDesc& init)
 
     Batch.Draws = BatchDraws;
     Batch.Chunks = BatchChunks;
+#if PJD_USE_RENDER_STATS
+    Batch.ChunkStats = BatchChunkStats;
+#endif // PJD_USE_RENDER_STATS
     Batch.NumChunks = 0;
     Batch.MaxSpans = (int)EXPORT_BUFFER_MAX_REGIONS;
     Batch.Spans = ArenaPushArray<ExportSpan>(persistentMemory, Batch.MaxSpans);
@@ -438,6 +444,21 @@ static void DrawExportedSpans()
     Batch.NumSpans.store(0, std::memory_order_relaxed);
 }
 
+#if PJD_USE_RENDER_STATS
+static void AddTransformStats(VertexTransformStats stats, int firstDropped)
+{
+    for (int i = firstDropped; i < Batch.NumChunks; ++i)
+    {
+        stats.Culled -= Batch.ChunkStats[i].Culled;
+        stats.Clipped -= Batch.ChunkStats[i].Clipped;
+        stats.Exported -= Batch.ChunkStats[i].Exported;
+    }
+    RENDER_STATS_ADD(TrianglesCulled, (int)stats.Culled);
+    RENDER_STATS_ADD(TrianglesClipped, (int)stats.Clipped);
+    RENDER_STATS_ADD(TrianglesRendered, (int)stats.Exported);
+}
+#endif // PJD_USE_RENDER_STATS
+
 static void TransformPendingDraws()
 {
     bool retriedEmpty = false;
@@ -447,7 +468,8 @@ static void TransformPendingDraws()
         const int firstSpan = Batch.NumSpans.load(std::memory_order_relaxed);
         Batch.SpillKey.store(UINT64_MAX, std::memory_order_relaxed);
 
-        RunVertexTransform(PendingParallel, &Batch, TransformedChunks);
+        RENDER_STATS_ONLY(VertexTransformStats stats);
+        RunVertexTransform(PendingParallel, &Batch, TransformedChunks RENDER_STATS_ONLY_ARG(&stats));
 
         int numSpans = min(Batch.NumSpans.load(std::memory_order_relaxed), Batch.MaxSpans);
         std::sort(Batch.Spans + firstSpan, Batch.Spans + numSpans, [](const ExportSpan& a, const ExportSpan& b) {
@@ -458,6 +480,7 @@ static void TransformPendingDraws()
         const uint64_t spillKey = Batch.SpillKey.load(std::memory_order_relaxed);
         if (spillKey == UINT64_MAX)
         {
+            RENDER_STATS_ONLY(AddTransformStats(stats, Batch.NumChunks));
             Batch.NumSpans.store(numSpans, std::memory_order_relaxed);
             TransformedChunks = Batch.NumChunks;
             return;
@@ -471,6 +494,8 @@ static void TransformPendingDraws()
             --numSpans;
         }
         Batch.NumSpans.store(numSpans, std::memory_order_relaxed);
+
+        RENDER_STATS_ONLY(AddTransformStats(stats, (int)spillChunk + 1));
 
         // if the chunk can't make any progress, even after flushing th export-buffer, the chunk doesn't fit at all
         // skip the chunk after a retry to avoid getting stuck with this chunk forever

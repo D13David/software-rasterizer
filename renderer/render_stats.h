@@ -21,8 +21,12 @@ extern RenderStats Stats;
 
 #if PJD_USE_RENDER_STATS
 #   define RENDER_STATS_ADD(name, value) do { std::atomic_fetch_add_explicit(&Stats.name, (value), std::memory_order_relaxed); } while(0)
+#   define RENDER_STATS_ONLY(code) code
+#   define RENDER_STATS_ONLY_ARG(...) ,__VA_ARGS__
 #else
 #   define RENDER_STATS_ADD(name, value)
+#   define RENDER_STATS_ONLY(code)
+#   define RENDER_STATS_ONLY_ARG(...)
 #endif
 
 #if PJD_USE_RENDER_STATS

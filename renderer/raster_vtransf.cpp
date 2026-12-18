@@ -14,6 +14,16 @@ struct ClipVertex
     vec3    Normal;
 };
 
+#if PJD_USE_RENDER_STATS
+struct PJD_ALIGN(64) WorkerStats
+{
+    VertexTransformStats Stats;
+};
+
+#define MAX_VERTEX_TRANSFORM_WORKERS 256
+static WorkerStats TransformWorkerStats[MAX_VERTEX_TRANSFORM_WORKERS];
+#endif // PJD_USE_RENDER_STATS
+
 ExportBufferHandle ExportBuffer;
 
 static PJD_INLINE uint8_t VertexOutcode(vec4 p)
@@ -143,7 +153,7 @@ static void UpdateSpillKey(VertexTransformBatch* batch, uint64_t key)
     }
 }
 
-static void TransformChunk(VertexTransformBatch* batch, int chunkIndex)
+static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIEW_ONLY_ARG(VertexTransformStats* workerStats))
 {
     const VertexTransformChunk chunk = batch->Chunks[chunkIndex];
     VertexTransformDraw* draw = &batch->Draws[chunk.Draw];
@@ -167,6 +177,16 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex)
     int allocationHint = 0;
     uint32_t reservation = 0;
 
+#if PJD_USE_RENDER_STATS
+    uint32_t numCulled = 0, numClipped = 0, numExported = 0;
+    auto writeStats = [&]() {
+        batch->ChunkStats[chunkIndex] = { numCulled, numClipped, numExported };
+        workerStats->Culled += numCulled;
+        workerStats->Clipped += numClipped;
+        workerStats->Exported += numExported;
+    };
+#endif // PJD_USE_RENDER_STATS
+
     do {
         // allocate a chunk of memory for our transformed vertex exports
         int allocatedTriangleCount = allocationHint > 0 ? allocationHint : (end - index);
@@ -176,6 +196,9 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex)
         if (slot >= batch->MaxSpans)
         {
             UpdateSpillKey(batch, chunkKey | (uint32_t)(index - (int)chunk.FirstPrimitive));
+#if PJD_USE_RENDER_STATS
+            writeStats();
+#endif // PJD_USE_RENDER_STATS
             return;
         }
 
@@ -208,7 +231,7 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex)
             // triangle is fully outside, we can skip it
             if ((out0 & out1 & out2) != 0)
             {
-                RENDER_STATS_ADD(TrianglesCulled, 1);
+                RENDER_STATS_ONLY(++numCulled);
                 continue;
             }
 
@@ -236,8 +259,6 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex)
             int numClippedVertices = 0;
             if ((out0 | out1 | out2) != 0)
             {
-                RENDER_STATS_ADD(TrianglesClipped, 1);
-
                 // estimate upper bound of triangles after clipping and triangulating
                 int maxTriangles = min(12, 3 + (int)__popcnt(out0 | out1 | out2)) - 2;
 
@@ -248,6 +269,8 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex)
                     allocationHint = maxTriangles;
                     break;
                 }
+
+                RENDER_STATS_ONLY(++numClipped);
 
                 // enough space left for export, then clip triangle
                 for (int i = 0; i < 3; ++i)
@@ -297,7 +320,7 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex)
 
                 ++exportPtr;
 
-                RENDER_STATS_ADD(TrianglesRendered, 1);
+                RENDER_STATS_ONLY(++numExported);
             }
         }
 
@@ -308,19 +331,30 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex)
         ExportBufferPublish(ExportBuffer, range);
 
     } while (index < end); // // previously allocated range is full but still vertices left to transform.. let's start over
+
+    RENDER_STATS_ONLY(writeStats());
 }
 
 static void TransformChunks(size_t id, int chunkStart, int chunkEnd, void* context)
 {
+    assert(id < MAX_VERTEX_TRANSFORM_WORKERS);
+
     VertexTransformBatch* batch = (VertexTransformBatch*)context;
     for (int chunk = chunkStart; chunk < chunkEnd; ++chunk) {
-        TransformChunk(batch, chunk);
+        TransformChunk(batch, chunk RENDER_STATS_ONLY_ARG(&TransformWorkerStats[id].Stats));
     }
 }
 
-void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int firstChunk)
+void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int firstChunk RENDER_STATS_ONLY_ARG(VertexTransformStats* stats))
 {
     PROFILE_AUTO("Vertex Transform");
+
+#if PJD_USE_RENDER_STATS
+    const int numWorkers = min(ThreadPoolGetNumWorkers(ThreadPool), MAX_VERTEX_TRANSFORM_WORKERS);
+    for (int i = 0; i < numWorkers; ++i) {
+        TransformWorkerStats[i].Stats = {};
+    }
+#endif // PJD_USE_RENDER_STATS
 
     const int numChunk = batch->NumChunks - firstChunk;
     if (parallelize && numChunk > 2)
@@ -331,4 +365,14 @@ void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int first
     {
         TransformChunks(0, firstChunk, batch->NumChunks, batch);
     }
+
+#if PJD_USE_RENDER_STATS
+    *stats = {};
+    for (int i = 0; i < numWorkers; ++i)
+    {
+        stats->Culled += TransformWorkerStats[i].Stats.Culled;
+        stats->Clipped += TransformWorkerStats[i].Stats.Clipped;
+        stats->Exported += TransformWorkerStats[i].Stats.Exported;
+    }
+#endif // PJD_USE_RENDER_STATS
 }

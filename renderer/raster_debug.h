@@ -3,6 +3,8 @@
 
 #include "common/common.h"
 
+void SetWireframeOverlay(bool enabled);
+
 #if PJD_DEBUG_VIEW_ENABLED
 
 enum class DebugMode

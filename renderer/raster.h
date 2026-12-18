@@ -24,8 +24,6 @@ void FlushDraws();
 
 void ResolveFrameBuffer();
 
-void SetWireframeOverlay(bool enabled);
-
 void SaveScreenshot(const char* filename);
 
 /*----------------------------------------------------------------------------

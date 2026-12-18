@@ -3,6 +3,7 @@
 
 #include "renderer/raster.h"
 #include "renderer/raster_debug.h"
+#include "renderer/render_stats.h"
 
 // enable checkerboard rendering (prototype)
 #define ENABLE_CHECKERBOARD_RENDERING 0
@@ -200,10 +201,22 @@ struct VertexTransformChunk
     uint32_t NumPrimitives;
 };
 
+#if PJD_USE_RENDER_STATS
+struct VertexTransformStats
+{
+    uint32_t Culled;
+    uint32_t Clipped;
+    uint32_t Exported;
+};
+#endif // PJD_USE_RENDER_STATS
+
 struct VertexTransformBatch
 {
     VertexTransformDraw*    Draws;
     VertexTransformChunk*   Chunks;
+#if PJD_USE_RENDER_STATS
+    VertexTransformStats*   ChunkStats;
+#endif // PJD_USE_RENDER_STATS
     int                     NumChunks;
 
     ExportSpan*             Spans;
@@ -366,7 +379,7 @@ void RasterSet2dTarget(bool direct);
 
 rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel);
 
-void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int firstChunk);
+void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int firstChunk RENDER_STATS_ONLY_ARG(VertexTransformStats* stats));
 
 size_t BinningMemorySize();
 void TriangleBinningInitialize(struct Arena* arena);
