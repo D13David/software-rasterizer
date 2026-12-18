@@ -21,12 +21,8 @@ size_t ExportBufferAvailableBytes(ExportBufferHandle buffer);
 size_t ExportBufferAvailableRanges(ExportBufferHandle buffer);
 void ExportBufferReset(ExportBufferHandle buffer, bool forceFlush);
 
-// producer API
 const Range* ExportBufferReserve(ExportBufferHandle buffer, size_t size);
 void ExportBufferPublish(ExportBufferHandle buffer, const Range* range);
-
-// consumer API
-Range ExportBufferReadPublished(ExportBufferHandle buffer);
 
 void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int width, int height);
 

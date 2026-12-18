@@ -24,9 +24,6 @@ typedef struct ExportBuffer
     alignas(64) AtomicSize NextRegionIndex;
     RangeInt*   Ranges;
 
-    size_t      PublishedOffset;
-    size_t      PublishedRegionIndex;
-
     CRITICAL_SECTION RangeLock;
 
     uint8_t     Memory[1];
@@ -57,8 +54,6 @@ ExportBufferHandle ExportBufferCreate(struct Arena* allocator, size_t capacity, 
     buffer->Capacity = capacity;
     buffer->ReservedOffset.store(0, std::memory_order_relaxed);
     buffer->NextRegionIndex.store(0, std::memory_order_relaxed);
-    buffer->PublishedOffset = 0;
-    buffer->PublishedRegionIndex = 0;
     buffer->MaxRanges = maxRanges;
     buffer->Ranges = ranges;
 
@@ -118,46 +113,6 @@ void ExportBufferPublish(ExportBufferHandle buffer, const Range* range)
     ((RangeInt*)range)->Published.store(true, std::memory_order_release);
 }
 
-Range ExportBufferReadPublished(ExportBufferHandle buffer)
-{
-    if (!buffer) {
-        return Range{ NULL, 0 };
-    }
-
-    size_t idx       = buffer->PublishedRegionIndex;
-    size_t published = buffer->PublishedOffset;
-
-    const size_t next = buffer->NextRegionIndex.load(std::memory_order_acquire);
-
-    while (idx != next)
-    {
-        RangeInt* range = &buffer->Ranges[idx];
-
-        if (!range->Published.load(std::memory_order_acquire)) {
-            break;
-        }
-
-        published += range->Size;
-        ++idx;
-    }
-
-    size_t publishedRangeSize = published - buffer->PublishedOffset;
-
-    if (publishedRangeSize == 0) {
-        return Range{ NULL, 0 };
-    }
-
-    Range result = {
-        .Ptr = &buffer->Memory[buffer->PublishedOffset],
-        .Size = publishedRangeSize
-    };
-
-    buffer->PublishedRegionIndex = idx;
-    buffer->PublishedOffset = published;
-
-    return result;
-}
-
 size_t ExportBufferCapacity(ExportBufferHandle buffer)
 {
     if (!buffer) {
@@ -202,8 +157,6 @@ void ExportBufferReset(ExportBufferHandle buffer, bool forceFlush)
 
     buffer->ReservedOffset.store(0, std::memory_order_relaxed);
     buffer->NextRegionIndex.store(0, std::memory_order_relaxed);
-    buffer->PublishedOffset = 0;
-    buffer->PublishedRegionIndex = 0;
 }
 
 void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int width, int height)
@@ -214,18 +167,20 @@ void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int w
 
     // --- Stats Overlay ---
     size_t reserved = buffer->ReservedOffset.load(std::memory_order_acquire);
-    size_t published = buffer->PublishedOffset;
     size_t maxRanges = buffer->MaxRanges;
     size_t nextIndex = buffer->NextRegionIndex.load(std::memory_order_acquire);
-    size_t pubIndex = buffer->PublishedRegionIndex;
 
     // Count published/reserved/unused regions
+    size_t published = 0;
     size_t publishedRegions = 0;
     size_t reservedRegions = 0;
     for (size_t i = 0; i < nextIndex; ++i)
     {
         if (buffer->Ranges[i].Published.load(std::memory_order_acquire))
+        {
+            published += buffer->Ranges[i].Size;
             publishedRegions++;
+        }
         else
             reservedRegions++;
     }
