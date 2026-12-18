@@ -188,6 +188,7 @@ InputElementDescriptor VertexLayout[] = {
         { InputElementType::COLOR,    0,  InputElementFormat::FLOAT3, 0,  offsetof(Vertex, r) }
 };
 const uint32_t VertexLayoutCount = sizeof(VertexLayout) / sizeof(VertexLayout[0]);
+InputLayoutHandle Layout;
 
 static void FillEntityDrawInfo(const int16_t* data, DrawInfo* drawInfo);
 
@@ -495,6 +496,11 @@ static bool LoadTombRaider3Level(const char* path)
 
 bool SceneInitialize()
 {
+    Layout = InputLayoutCreate(Lifetime::SCENE, VertexLayout, VertexLayoutCount);
+    if (!InputLayoutIsValid(Layout)) {
+        return false;
+    }
+
     if (!LoadTombRaider3Level("C:\\Program Files (x86)\\Steam\\steamapps\\common\\TombRaider (III)\\data\\JUNGLE.TR2")) {
         return false;
     }
@@ -841,8 +847,7 @@ static void RenderBatches()
         (
             BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
             BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
-            VertexLayout,
-            VertexLayoutCount,
+            Layout,
             batch->NumIndices / 3,
             ProjectionMatrix,
             true
@@ -865,8 +870,7 @@ static void RenderBatches()
         (
             BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
             BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
-            VertexLayout,
-            VertexLayoutCount,
+            Layout,
             batch->NumIndices / 3,
             ProjectionMatrix,
             true

@@ -1,5 +1,5 @@
 #include "renderer/mesh.h"
-#include "renderer/raster.h"
+#include "renderer/raster_internal.h"
 #include "renderer/resources_internal.h"
 #include "common/handle_pool.h"
 
@@ -11,8 +11,7 @@ struct MeshSlot
     BufferHandle           FrameBuffer;
     uint32_t               NumVertices;
     uint32_t               NumVertsPerFrame;
-    InputElementDescriptor InputElements[MESH_MAX_INPUT_ELEMENTS];
-    int                    NumInputElements;
+    InputLayoutHandle      Layout;
     MeshSurfaceDesc*       Surfaces;
     int                    NumSurfaces;
     MeshAnimSeq*           AnimSeqs;
@@ -24,7 +23,7 @@ static void DestroySlot(MeshHandle mesh, MeshSlot* slot)
 {
     BufferDestroy(slot->VertexBuffer);
     BufferDestroy(slot->FrameBuffer);
-
+    InputLayoutDestroy(slot->Layout);
     for (int i = 0; i < slot->NumSurfaces; ++i) {
         BufferDestroy(slot->Surfaces[i].IndexBuffer);
     }
@@ -67,11 +66,19 @@ MeshHandle MeshCreate(Lifetime lifetime, const MeshDesc& desc)
         return MeshHandle::INVALID;
     }
 
+    InputLayoutHandle layout = InputLayoutCreate(lifetime, desc.InputElements, desc.NumInputElements);
+    if (!InputLayoutIsValid(layout))
+    {
+        ArenaPopTo(allocator, mark);
+        return MeshHandle::INVALID;
+    }
+
     MeshSlot* mesh;
     MeshHandle handle = MeshPool.Allocate(&mesh);
     if (handle == MeshHandle::INVALID) 
     {
         Trace("mesh pool full (%d meshes)\n", MAX_MESHES);
+        InputLayoutDestroy(layout);
         ArenaPopTo(allocator, mark);
         return handle;
     }
@@ -79,8 +86,7 @@ MeshHandle MeshCreate(Lifetime lifetime, const MeshDesc& desc)
     mesh->VertexBuffer = desc.VertexBuffer;
     mesh->NumVertices = desc.NumVertices;
     mesh->NumVertsPerFrame = desc.NumVertsPerFrame;
-    memcpy(mesh->InputElements, desc.InputElements, desc.NumInputElements * sizeof(InputElementDescriptor));
-    mesh->NumInputElements = desc.NumInputElements;
+    mesh->Layout = layout;
     mesh->Surfaces = surfaces;
     mesh->NumSurfaces = desc.NumSurfaces;
     mesh->AnimSeqs = animSeqs;
@@ -117,7 +123,11 @@ int MeshFindAnimSequence(MeshHandle mesh, const char* name)
 
 static void UpdateFramesExplicite(MeshSlot* slot, int frameOffset1, int frameOffset2, float blendFactor)
 {
-    size_t vertexSize = InputStreamStride(slot->InputElements, slot->NumInputElements);
+    const InputLayout* layout = InputLayoutResolve(slot->Layout);
+    if (layout == NULL) {
+        return;
+    }
+    size_t vertexSize = InputStreamStride(layout->Elements, layout->NumElements);
 
     BufferDestroy(slot->FrameBuffer);
     slot->FrameBuffer = BufferCreate(Lifetime::FRAME, slot->NumVertsPerFrame * vertexSize);
@@ -193,6 +203,6 @@ void MeshDraw(MeshHandle mesh, mat4 worldViewProj, bool parallel)
     {
         const MeshSurfaceDesc* surface = &slot->Surfaces[i];
         SetTexture(surface->Texture);
-        DrawTriangleList(vertices, surface->IndexBuffer, slot->InputElements, slot->NumInputElements, surface->NumPrimitives, worldViewProj, parallel);
+        DrawTriangleList(vertices, surface->IndexBuffer, slot->Layout, surface->NumPrimitives, worldViewProj, parallel);
     }
 }

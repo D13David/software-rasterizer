@@ -334,7 +334,7 @@ bool TexturesCreateBuiltins()
     return result;
 }
 
-bool TextureResolve(TextureHandle texture, TextureView* view)
+bool TextureResolve(TextureHandle texture, TextureView* view, Lifetime* textureLifetime /*= NULL*/)
 {
     TextureSlot* slot = TexturePool.Get(texture);
     if (slot == NULL) {
@@ -342,6 +342,10 @@ bool TextureResolve(TextureHandle texture, TextureView* view)
     }
 
     *view = slot->View;
+
+    if (textureLifetime) {
+        *textureLifetime = slot->Lifetime;
+    }
 
     return true;
 }

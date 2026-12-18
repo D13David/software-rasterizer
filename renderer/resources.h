@@ -13,11 +13,16 @@ void ResourcesRelease(Lifetime lifetime);
 PJD_DECLARE_POOL(Texture);
 PJD_DECLARE_POOL(Buffer);
 PJD_DECLARE_POOL(Mesh);
+PJD_DECLARE_POOL(InputLayout);
 
 // buffer resource API
 BufferHandle BufferCreate(Lifetime lifetime, size_t size, const void* initialData = NULL);
 void* BufferGetData(BufferHandle buffer);
 size_t BufferGetSize(BufferHandle buffer);
+bool BufferResolve(BufferHandle buffer, struct BufferView* view);
 
+// input layout API
+InputLayoutHandle InputLayoutCreate(Lifetime lifetime, const InputElementDescriptor* elements, int numElements);
+const struct InputLayout* InputLayoutResolve(InputLayoutHandle layout);
 
 #endif // PJD_RENDERER_RESOURCES_H

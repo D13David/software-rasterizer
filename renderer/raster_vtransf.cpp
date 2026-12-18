@@ -137,14 +137,15 @@ static void RunVertexTransform_(size_t id, int start, int end, void* context)
     // setup vertex attribute streams
     VertexTransformCommand command1 = *(VertexTransformCommand*)context;
     VertexTransformCommand* command = &command1;
-    size_t stride = InputStreamStride(command->Elements, command->NumInputElements);
+    const InputLayout* layout = command->Layout;
+    size_t stride = layout->Stride;
 
-    const InputElementDescriptor* inputElementPosition = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::POSITION);
+    const InputElementDescriptor* inputElementPosition = layout->Position;
     assert(inputElementPosition != NULL);
 
-    const InputElementDescriptor* inputElementTexcoord = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::TEXCOORD);
-    const InputElementDescriptor* inputElementColor    = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::COLOR);
-    const InputElementDescriptor* inputElementNormal   = InputStreamElementByType(command->Elements, command->NumInputElements, InputElementType::NORMAL);
+    const InputElementDescriptor* inputElementTexcoord = layout->Texcoord;
+    const InputElementDescriptor* inputElementColor    = layout->Color;
+    const InputElementDescriptor* inputElementNormal   = layout->Normal;
 
     int index = start;
     int allocationHint = 0;

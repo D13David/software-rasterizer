@@ -20,10 +20,10 @@
 #include "common/atomic_types.h"
 
 #if defined(_MSC_VER)
-#   define PJD_INLINE       __forceinline
+#   define PJD_INLINE      __forceinline
 #   define PJD_ALIGN(x)    __declspec(align(x))
 #elif defined(__clang__) || defined(__GNUC__)
-#   define PJD_INLINE       inline __attribute__((always_inline))
+#   define PJD_INLINE      inline __attribute__((always_inline))
 #   define PJD_ALIGN(x)    __attribute__((aligned(x)))
 #else
 #   error "Compiler not supported"

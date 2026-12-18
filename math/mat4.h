@@ -4,7 +4,7 @@
 #include "math/mathlib_common.h"
 #include "math/mathlib_intrinsics.h"
 
-PJD_INLINE void Matrix4Copy(mat4 m1, mat4 out)
+PJD_INLINE void Matrix4Copy(const mat4 m1, mat4 out)
 {
 #if defined(__SSE2__)
     for (int i = 0; i < 4; i++) {
@@ -23,7 +23,7 @@ PJD_INLINE void Matrix4Identity(mat4 out)
     out[3][0] = 0; out[3][1] = 0; out[3][2] = 0; out[3][3] = 1;
 }
 
-PJD_INLINE void Matrix4Mul(mat4 m1, mat4 m2, mat4 out)
+PJD_INLINE void Matrix4Mul(const mat4 m1, const mat4 m2, mat4 out)
 {
 #if __AVX__
     __m128 a0 = _mm_load_ps(m1[0]);
@@ -51,7 +51,7 @@ PJD_INLINE void Matrix4Mul(mat4 m1, mat4 m2, mat4 out)
 #endif
 }
 
-PJD_INLINE void Matrix4MulVec(mat4 m, vec4 v, vec4 out)
+PJD_INLINE void Matrix4MulVec(const mat4 m, const vec4 v, vec4 out)
 {
 #if __AVX__
     __m128 tmp = _mm_set_ps(v[3], v[2], v[1], v[0]);
@@ -80,7 +80,7 @@ PJD_INLINE void Matrix4MulVec(mat4 m, vec4 v, vec4 out)
 #endif
 }
 
-PJD_INLINE void Matrix4MulVec3(mat4 m, vec3 v, float w, vec4 out)
+PJD_INLINE void Matrix4MulVec3(const mat4 m, const vec3 v, float w, vec4 out)
 {
     vec4 tmp = { v[0], v[1], v[2], w };
     Matrix4MulVec(m, tmp, out);

@@ -1,6 +1,7 @@
 #ifndef PJD_RENDERER_RASTER_INTERNAL_H
 #define PJD_RENDERER_RASTER_INTERNAL_H
 
+#include "renderer/raster.h"
 #include "renderer/raster_debug.h"
 
 // enable checkerboard rendering (prototype)
@@ -97,15 +98,21 @@ struct RasterContext
         void* CB;
         void* DB;
     } Out;
-    PS              PixelShader;
-    TextureFilter   Filter;
-    TextureView     Texture;
-    DrawMode        DrawMode;
-    bool            DepthWriteEnabled;
-    bool            ShaderCanDiscard;
+    
 #if PJD_DEBUG_VIEW_ENABLED
     DebugMode       DebugMode;
 #endif
+};
+
+struct InputLayout
+{
+    InputElementDescriptor        Elements[MAX_INPUT_ELEMENTS];
+    int                           NumElements;
+    uint32_t                      Stride;
+    const InputElementDescriptor* Position;
+    const InputElementDescriptor* Texcoord;
+    const InputElementDescriptor* Color;
+    const InputElementDescriptor* Normal;
 };
 
 struct DrawCallState
@@ -178,8 +185,7 @@ struct VertexTransformCommand
 {
     const void*         Data;
     const uint32_t*     Indices;
-    const InputElementDescriptor* Elements;
-    int                 NumInputElements;
+    const InputLayout* Layout;
     uint32_t            DrawIndex;
     VertexTransformSpillover* Spillover;
     mat4                ProjectionMatrix;
@@ -333,6 +339,8 @@ static PJD_INLINE int EvalEdge(const int edge[3], int x, int y)
 
 void WriteFramebufferDirect(int offset, rgba8 color);
 
+void RasterSet2dTarget(bool direct);
+
 rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel);
 
 void RunVertexTransform(bool parallelize, int numPrimitives, VertexTransformCommand* command);
@@ -347,7 +355,7 @@ void RunRasterizeTriangles(bool parallelize, const struct Range* range);
 void DebugViewTileCoverage();
 #endif // DEBUG_TILE_CLASSIFICATION
 
-static rgba8 ShadePixelDefault(float mipLevel, const Interpolants* interp, bool* discard)
+inline rgba8 ShadePixelDefault(float mipLevel, const Interpolants* interp, bool* discard)
 {
     return SampleTextureLod(interp->px, interp->py, interp->u, interp->v, mipLevel);
 }

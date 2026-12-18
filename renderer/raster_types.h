@@ -3,10 +3,14 @@
 
 #include "common/common.h"
 #include "common/handle_pool.h"
+#include "math/mathlib_types.h"
 
 PJD_DEFINE_HANDLE(Texture)
 PJD_DEFINE_HANDLE(Buffer)
 PJD_DEFINE_HANDLE(Mesh)
+PJD_DEFINE_HANDLE(InputLayout);
+
+#define MAX_INPUT_ELEMENTS 8
 
 struct ModeDesc
 {
@@ -83,5 +87,7 @@ struct Interpolants
     float    nx, ny, nz;
     float    r, g, b;
 };
+
+typedef rgba8(*PS)(float mipLevel, const Interpolants* interp, bool* discard);
 
 #endif // PJD_RENDERER_RASTER_TYPES_H

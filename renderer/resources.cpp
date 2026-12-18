@@ -1,6 +1,8 @@
 #include "renderer/resources_internal.h"
 #include "renderer/raster.h"
+#include "renderer/raster_internal.h"
 #include "renderer/raster_types.h"
+#include "renderer/input_stream.h"
 #include "common/handle_pool.h"
 
 #define DEFAULT_PERSISTENT_SIZE ((size_t)64 * 1024 * 1024)
@@ -17,10 +19,18 @@ struct BufferSlot
     Lifetime Lifetime;
 };
 
+struct InputLayoutSlot
+{
+    InputLayout InputLayout;
+    Lifetime    Lifetime;
+};
+
 PJD_DEFINE_POOL(Buffer, MAX_BUFFERS);
+PJD_DEFINE_POOL(InputLayout, MAX_INPUT_LAYOUTS);
 
 static Arena LifetimeMemory[(int)Lifetime::COUNT];
 static Arena ScratchMemory;
+static uint32_t ReleaseCounts[(int)Lifetime::COUNT];
 
 static size_t SizeOrDefault(size_t size, size_t fallback)
 {
@@ -48,6 +58,7 @@ bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize)
     }
 
     BufferPoolReset();
+    InputLayoutPoolReset();
     TexturePoolReset();
     MeshPoolReset();
 
@@ -57,6 +68,7 @@ bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize)
 void ResourcesDestroy()
 {
     BufferPoolReset();
+    InputLayoutPoolReset();
     TexturePoolReset();
     MeshPoolReset();
 
@@ -86,8 +98,16 @@ void ResourcesRelease(Lifetime lifetime)
     MeshPoolReleaseLifetime(lifetime);
     TexturePoolReleaseLifetime(lifetime);
     BufferPoolReleaseLifetime(lifetime);
+    InputLayoutPoolReleaseLifetime(lifetime);
 
     ArenaReset(ResourcesGetMemory(lifetime));
+    ++ReleaseCounts[(int)lifetime];
+}
+
+uint32_t ResourcesGetReleaseCount(Lifetime lifetime)
+{
+    assert(lifetime < Lifetime::COUNT);
+    return ReleaseCounts[(int)lifetime];
 }
 
 // ----------------------------------------------------------------------------
@@ -129,4 +149,67 @@ size_t BufferGetSize(BufferHandle buffer)
 {
     BufferSlot* slot = BufferPool.Get(buffer);
     return slot ? BufferPool.Get(buffer)->Size : 0;
+}
+
+bool BufferResolve(BufferHandle buffer, BufferView* view)
+{
+    assert(view != NULL);
+    BufferSlot* slot = BufferPool.Get(buffer);
+    if (slot)
+    {
+        view->Data = slot->Data;
+        view->Size = slot->Size;
+        view->Lifetime = slot->Lifetime;
+        return true;
+    }
+    return false;
+}
+
+InputLayoutHandle InputLayoutCreate(Lifetime lifetime, const InputElementDescriptor* elements, int numElements)
+{
+    if (elements == NULL || numElements <= 0 || numElements >= MAX_INPUT_ELEMENTS)
+    {
+        Trace("input layout need 1 to %d elements\n", MAX_INPUT_ELEMENTS);
+        return InputLayoutHandle::INVALID;
+    }
+
+    InputElementDescriptor resolved[MAX_INPUT_ELEMENTS];
+    memcpy(resolved, elements, numElements * sizeof(InputElementDescriptor));
+    InputStreamComputeOffsets(resolved, numElements);
+
+    const InputElementDescriptor* position = InputStreamElementByType(resolved, numElements, InputElementType::POSITION);
+    if (position == NULL)
+    {
+        Trace("input layout without a position element\n");
+        return InputLayoutHandle::INVALID;
+    }
+
+    InputLayoutSlot* slot;
+    InputLayoutHandle handle = InputLayoutPool.Allocate(&slot);
+    if (handle != InputLayoutHandle::INVALID)
+    {
+        InputLayout& layout = slot->InputLayout;
+        memcpy(layout.Elements, resolved, numElements * sizeof(InputElementDescriptor));
+        layout.NumElements = numElements;
+        layout.Stride = (uint32_t)InputStreamStride(layout.Elements, numElements);
+        layout.Position = InputStreamElementByType(layout.Elements, numElements, InputElementType::POSITION);
+        layout.Texcoord = InputStreamElementByType(layout.Elements, numElements, InputElementType::TEXCOORD);
+        layout.Color    = InputStreamElementByType(layout.Elements, numElements, InputElementType::COLOR);
+        layout.Normal   = InputStreamElementByType(layout.Elements, numElements, InputElementType::NORMAL);
+        slot->Lifetime = lifetime;
+    }
+    else {
+        Trace("input layout ppol full (%d layouts)\n", MAX_INPUT_ELEMENTS);
+    }
+
+    return handle;
+}
+
+const InputLayout* InputLayoutResolve(InputLayoutHandle layout)
+{
+    const InputLayoutSlot* slot = InputLayoutPool.Get(layout);
+    if (slot == NULL) {
+        return NULL;
+    }
+    return &slot->InputLayout;
 }

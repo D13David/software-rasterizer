@@ -12,7 +12,7 @@ TextureHandle TextureLoadFromFile(Lifetime lifetime, const char* path);
 // private texture resource API
 size_t TexturesBuiltinMemorySize();
 bool TexturesCreateBuiltins();
-bool TextureResolve(TextureHandle texture, struct TextureView* view);
+bool TextureResolve(TextureHandle texture, struct TextureView* view, Lifetime* textureLifetime = NULL);
 
 bool TextureGetSize(TextureHandle texture, int* width, int* height);
 

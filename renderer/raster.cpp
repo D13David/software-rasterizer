@@ -7,12 +7,16 @@
 #include "renderer/texture_loader.h"
 #include "renderer/export_buffer.h"
 #include "renderer/raster2d.h"
+#include "renderer/commandlist_internal.h"
 
 #include <float.h>
 
 #define EXPORT_BUFFER_SIZE (128 * 1024 * 1024)
 #define EXPORT_BUFFER_MAX_REGIONS (EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8))
 #define THREAD_POOL_MAX_JOBS (1024 * 32)
+
+#define IMMEDIATE_COMMANDLIST_SIZE (1024 * 1024)
+#define IMMEDIATE_COMMANDLIST_HEADROOM 1024
 
 extern bool ShowPerformanceMetrics;
 
@@ -32,6 +36,16 @@ static uint32_t     NumPendingDraws;
 static bool         PendingParallel;
 static bool         PendingWireframe;
 static bool         FlushInProgress;
+
+static DrawCallState ExecState;
+static bool         IsExecuting;
+
+// immediate api, kept during portin stage
+static CommandList  ImmediateCommandList;
+static DrawCallState ImmediateState;
+static Lifetime     ImmediateTextureLifetime;
+
+static void FlushPendingDraws(bool);
 
 static int NumWorkerThreads()
 {
@@ -57,7 +71,19 @@ static size_t EnginePersistenceMemorySize(int numThreads)
         + ExportBufferMemorySize(EXPORT_BUFFER_SIZE, EXPORT_BUFFER_MAX_REGIONS)
         + FrameBufferMemorySize()
         + ThreadPoolMemorySize(numThreads, THREAD_POOL_MAX_JOBS)
-        + TexturesBuiltinMemorySize();
+        + TexturesBuiltinMemorySize()
+        + ArenaPushSize(IMMEDIATE_COMMANDLIST_SIZE, DEFAULT_ALIGNMENT);
+}
+
+static void SetDefaultDrawState(DrawCallState* state, Lifetime* textureLifetime)
+{
+    assert(state != NULL && textureLifetime != NULL);
+    state->PixelShader = ShadePixelDefault;
+    state->ShaderCanDiscard = false;
+    TextureResolve(TextureGetCheckerboard(), &state->Texture, textureLifetime);
+    state->Filter = TextureFilter::NEAREST;
+    state->DrawMode = DrawMode::SOLID;
+    state->DepthWriteEnabled = true;
 }
 
 void RasterizerInitialize(const RasterizerDesc& init)
@@ -74,11 +100,6 @@ void RasterizerInitialize(const RasterizerDesc& init)
 #if PJD_DEBUG_VIEW_ENABLED
     Ctx.DebugMode = DebugMode::NONE;
 #endif
-
-    Ctx.DepthWriteEnabled = true;
-
-    Ctx.PixelShader = &ShadePixelDefault;
-    Ctx.ShaderCanDiscard = false;
 
     for (float& zmax : TileZMax) {
         zmax = FLT_MAX;
@@ -121,12 +142,17 @@ void RasterizerInitialize(const RasterizerDesc& init)
     TriangleBinningInitialize(persistentMemory);
 
     CHECKED(TexturesCreateBuiltins());
-    TextureResolve(TextureGetCheckerboard(), &Ctx.Texture);
+    
+    void* immediateMemory = ArenaPush(persistentMemory, IMMEDIATE_COMMANDLIST_SIZE, DEFAULT_ALIGNMENT);
+    assert(immediateMemory);
+    CommandListInitialize(&ImmediateCommandList, immediateMemory, IMMEDIATE_COMMANDLIST_SIZE);
+    SetDefaultDrawState(&ImmediateState, &ImmediateTextureLifetime);
 
     NumPendingDraws = 0;
     PendingParallel = false;
     PendingWireframe = false;
     FlushInProgress = false;
+    IsExecuting = false;
 }
 
 void RasterizerDestroy()
@@ -145,27 +171,65 @@ void RasterizerDestroy()
     ResourcesDestroy();
 }
 
+//-----------------------------------------------------------------------------
+// Immediate API
+//-----------------------------------------------------------------------------
+static void RecordDefaultState(CommandList* list)
+{
+    SetDefaultDrawState(&ImmediateState, &ImmediateTextureLifetime);
+    CmdSetPixelShader(list, ImmediateState.PixelShader, ImmediateState.ShaderCanDiscard);
+    CmdSetTextureView(list, ImmediateState.Texture, ImmediateTextureLifetime);
+    CmdSetTextureFilter(list, ImmediateState.Filter);
+    CmdSetDrawMode(list, ImmediateState.DrawMode);
+    CmdSetDepthWrite(list, ImmediateState.DepthWriteEnabled);
+}
+static CommandList* Immediate()
+{
+    if (CommandListRemaining(&ImmediateCommandList) < IMMEDIATE_COMMANDLIST_HEADROOM) {
+        SubmitImmediateCommands();
+    }
+
+    if (ImmediateCommandList.NumCommands == 0) {
+        RecordDefaultState(&ImmediateCommandList);
+    }
+
+    return &ImmediateCommandList;
+}
+void SubmitImmediateCommands()
+{
+    if (IsExecuting || ImmediateCommandList.NumCommands == 0) {
+        return;
+    }
+
+    assert(CommandListIsValid(&ImmediateCommandList));
+    ExecuteCommandList(&ImmediateCommandList);
+    CommandListReset(&ImmediateCommandList);
+}
+
 void SetTextureFilter(TextureFilter filter)
 {
-    Ctx.Filter = filter;
+    ImmediateState.Filter = filter;
+    CmdSetTextureFilter(&ImmediateCommandList, filter);
 }
 
 void SetTexture(TextureHandle texture)
 {
-    if (!TextureResolve(texture, &Ctx.Texture))
-    {
-        TextureResolve(TextureGetCheckerboard(), &Ctx.Texture);
+    if (!TextureResolve(texture, &ImmediateState.Texture, &ImmediateTextureLifetime)) {
+        TextureResolve(TextureGetCheckerboard(), &ImmediateState.Texture, &ImmediateTextureLifetime);
     }
+    CmdSetTextureView(&ImmediateCommandList, ImmediateState.Texture, ImmediateTextureLifetime);
 }
 
 void SetDrawMode(DrawMode drawMode)
 {
-    Ctx.DrawMode = drawMode;
+    ImmediateState.DrawMode = drawMode;
+    CmdSetDrawMode(&ImmediateCommandList, drawMode);
 }
 
 void SetDepthWrite(bool enabled)
 {
-    Ctx.DepthWriteEnabled = enabled;
+    ImmediateState.DepthWriteEnabled = enabled;
+    CmdSetDepthWrite(&ImmediateCommandList, enabled);
 }
 
 #if PJD_DEBUG_VIEW_ENABLED
@@ -179,14 +243,37 @@ void SetPixelShader(PS shader, bool canDiscard)
 {
     if (shader)
     {
-        Ctx.PixelShader = shader;
-        Ctx.ShaderCanDiscard = canDiscard;
+        ImmediateState.PixelShader = shader;
+        ImmediateState.ShaderCanDiscard = canDiscard;
     }
     else 
     {
-        Ctx.PixelShader = ShadePixelDefault;
-        Ctx.ShaderCanDiscard = false;
+        ImmediateState.PixelShader = ShadePixelDefault;
+        ImmediateState.ShaderCanDiscard = false;
     }
+    CmdSetPixelShader(&ImmediateCommandList, ImmediateState.PixelShader, ImmediateState.ShaderCanDiscard);
+}
+
+void Clear(rgba8 color)
+{
+    CmdClear(Immediate(), color);
+}
+
+void DrawTriangleList(BufferHandle vertices, BufferHandle indices, InputLayoutHandle layout, int numPrimivives, mat4 transform, bool parallel)
+{
+    CmdDrawTriangleList(&ImmediateCommandList, vertices, indices, layout, numPrimivives, transform, parallel);
+}
+
+void FlushDraws()
+{
+    SubmitImmediateCommands();
+    FlushPendingDraws(true);
+}
+
+void ResolveFrameBuffer()
+{
+    CmdResolve(Immediate());
+    SubmitImmediateCommands();
 }
 
 void GetViewport(uint32_t* width, uint32_t* height)
@@ -196,9 +283,12 @@ void GetViewport(uint32_t* width, uint32_t* height)
     *height = Ctx.Out.Height;
 }
 
-void Clear(rgba8 color)
+//-----------------------------------------------------------------------------
+// Backend
+//-----------------------------------------------------------------------------
+static void ExecuteClear(rgba8 color)
 {
-    FlushDraws();
+    FlushPendingDraws(true);
 
     PROFILE_AUTO("Frame Buffer Clear");
 
@@ -324,7 +414,7 @@ static void BinAndRasterize(bool parallel, const Range& range)
     BinAndRasterize(parallel, second);
 }
 
-static void FlushDrawsInternal(bool resetExportBuffer)
+static void FlushPendingDraws(bool resetExportBuffer)
 {
     if (FlushInProgress) {
         return;
@@ -340,9 +430,9 @@ static void FlushDrawsInternal(bool resetExportBuffer)
 
             if (PendingWireframe)
             {
-                RasterMode2D(false);
+                RasterSet2dTarget(false);
                 RunDrawTrianglesWireframe(&range, COLOR(0.1, 0.1, 0.1));
-                RasterMode2D(true);
+                RasterSet2dTarget(true);
             }
         }
 
@@ -357,29 +447,17 @@ static void FlushDrawsInternal(bool resetExportBuffer)
     }
 }
 
-void FlushDraws()
-{
-    FlushDrawsInternal(true);
-}
-
 static uint32_t RecordDrawState(bool parallel)
 {
     if (NumPendingDraws == MAX_DRAWS_PER_FLUSH) {
-        FlushDraws();
+        FlushPendingDraws(true);
     }
 
     uint32_t drawIndex = NumPendingDraws++;
 
-    DrawCallState* state = &DrawStates[drawIndex];
-    state->PixelShader = Ctx.PixelShader;
-    state->Texture     = Ctx.Texture;
-    state->Filter      = Ctx.Filter;
-    state->DrawMode    = Ctx.DrawMode;
-    state->DepthWriteEnabled = Ctx.DepthWriteEnabled;
-    state->ShaderCanDiscard = Ctx.ShaderCanDiscard;
-
+    DrawStates[drawIndex] = ExecState;
     PendingParallel |= parallel;
-    PendingWireframe |= (Ctx.DrawMode == DrawMode::WIREFRAME);
+    PendingWireframe |= (ExecState.DrawMode == DrawMode::WIREFRAME);
 
     return drawIndex;
 }
@@ -389,36 +467,31 @@ void BeginFrame()
     ResourcesRelease(Lifetime::FRAME);
 }
 
-void DrawTriangleList(BufferHandle vertexBuffer, BufferHandle indexBuffer, const InputElementDescriptor* elements, int numInputElements, int numPrimitives, mat4 ProjectionMatrix, bool parallel)
+static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
 {
-    const void* vertices = BufferGetData(vertexBuffer);
-    const uint32_t* indices = (const uint32_t*)BufferGetData(indexBuffer);
-
-    if (numPrimitives <= 0 || vertices == NULL || indices == NULL) {
+    const InputLayout* layout = InputLayoutResolve(cmd->Layout);
+    if (layout == NULL) {
         return;
     }
-
-    assert((size_t)numPrimitives * 3 * sizeof(uint32_t) <= BufferGetSize(indexBuffer));
 
     VertexTransformSpillover spilloverBuffer;
 
     VertexTransformCommand command = {
-        .Data = vertices,
-        .Indices = indices,
-        .Elements = elements,
-        .NumInputElements = numInputElements,
-        .DrawIndex = RecordDrawState(parallel),
+        .Data = cmd->Vertices,
+        .Indices = cmd->Indices,
+        .Layout = layout,
+        .DrawIndex = RecordDrawState(cmd->Parallel),
         .Spillover = &spilloverBuffer
     };
 
-    Matrix4Copy(ProjectionMatrix, command.ProjectionMatrix);
+    Matrix4Copy(cmd->Transform, command.ProjectionMatrix);
 
-    for (int first = 0; first < numPrimitives; first += MAX_PRIMITIVES_PER_PASS)
+    for (int first = 0; first < cmd->NumPrimitives; first += MAX_PRIMITIVES_PER_PASS)
     {
-        command.Indices = indices + (size_t)first * 3;
+        command.Indices = cmd->Indices + (size_t)first * 3;
         spilloverBuffer.Count = 0;
 
-        RunVertexTransform(parallel, min(numPrimitives - first, MAX_PRIMITIVES_PER_PASS), &command);
+        RunVertexTransform(cmd->Parallel, min(cmd->NumPrimitives - first, MAX_PRIMITIVES_PER_PASS), &command);
 
         while (spilloverBuffer.Count > 0)
         {
@@ -427,13 +500,13 @@ void DrawTriangleList(BufferHandle vertexBuffer, BufferHandle indexBuffer, const
             memcpy(entries, spilloverBuffer.Entries, numEntries * sizeof(entries[0]));
             spilloverBuffer.Count = 0;
 
-            FlushDraws();
-            command.DrawIndex = RecordDrawState(parallel);
+            FlushPendingDraws(true);
+            command.DrawIndex = RecordDrawState(cmd->Parallel);
 
             for (int i = 0; i < numEntries; ++i)
             {
                 command.Indices = entries[i].Indices;
-                RunVertexTransform(parallel, entries[i].NumPrimitives, &command);
+                RunVertexTransform(cmd->Parallel, entries[i].NumPrimitives, &command);
             }
         }
     }
@@ -474,9 +547,9 @@ static void ResolveTiledFrameBuffer(size_t id, int startTile, int endTile, void*
     }
 }
 
-void ResolveFrameBuffer()
+static void ExecuteResolveFrameBuffer()
 {
-    FlushDrawsInternal(false);
+    FlushPendingDraws(false);
 
     PROFILE_AUTO("Resolve");
 
@@ -530,6 +603,65 @@ void ResolveFrameBuffer()
     }
 
     ExportBufferReset(ExportBuffer, true);
+}
+
+void ExecuteCommandList(const CommandList* list)
+{
+    assert(!IsExecuting && "command list can't be submitted while on runs");
+    if (IsExecuting) {
+        return;
+    }
+    IsExecuting = true;
+
+    Lifetime textureLifetime;
+    SetDefaultDrawState(&ExecState, &textureLifetime);
+
+    const uint8_t* ptr = list->Base;
+    const uint8_t* end = list->Base + list->Offset;
+
+    while (ptr < end)
+    {
+        const CmdDataHeader* header = (const CmdDataHeader*)ptr;
+        assert(header->Size > 0 && ptr + header->Size <= end);
+
+        switch (header->Type)
+        {
+        case CmdType::CLEAR:
+            ExecuteClear(((const CmdDataClear*)ptr)->Color);
+            break;
+        case CmdType::SETPIXELSHADER:
+        {
+            const CmdDataSetPixelShader* data = (const CmdDataSetPixelShader*)ptr;
+            ExecState.PixelShader = data->Shader;
+            ExecState.ShaderCanDiscard = data->CanDiscard;
+            break;
+        }
+        case CmdType::SETTEXTURE:
+            ExecState.Texture = ((const CmdDataSetSetTexture*)ptr)->View;
+            break;
+        case CmdType::SETTEXTUREFILTER:
+            ExecState.Filter = ((const CmdDataSetTextureFilter*)ptr)->Filter;
+            break;
+        case CmdType::SETDRAWMODE:
+            ExecState.DrawMode = ((const CmdDataSetSetDrawMode*)ptr)->Mode;
+            break;
+        case CmdType::SETDEPTHWRITE:
+            ExecState.DepthWriteEnabled = ((const CmdDataSetDepthWrite*)ptr)->Enabled;
+            break;
+        case CmdType::DRAWTRIANGLELIST:
+            ExecuteDrawTriangleList((const CmdDataDrawTriangleList*)ptr);
+        case CmdType::RESOLVE:
+            ExecuteResolveFrameBuffer();
+            break;
+        default:
+            assert(false && "unknown command\n");
+            break;
+        }
+
+        ptr += header->Size;
+    }
+
+    IsExecuting = false;
 }
 
 void SaveScreenshot(const char* filename)
