@@ -14,6 +14,7 @@ ThreadPoolHandle ThreadPoolCreate(struct Arena* allocator, int numWorkers, int m
 void ThreadPoolDestroy(ThreadPoolHandle pool, ShutdownMode mode);
 void ThreadPoolWaitForJobs(ThreadPoolHandle pool);
 int ThreadPoolAddJob(ThreadPoolHandle pool, void (*proc)(size_t, void*), void* arg);
+int ThreadPoolAddJobs(ThreadPoolHandle pool, void (*proc)(size_t, void*), void* arg, int count);
 int ThreadPoolGetNumWorkers(ThreadPoolHandle pool);
 
 #endif // PJD_THREAD_POOL_H

@@ -3,10 +3,6 @@
 
 #include "renderer/raster_debug.h"
 
-#include <atomic>
-
-using AtomicInt = std::atomic<int>;
-
 // enable checkerboard rendering (prototype)
 #define ENABLE_CHECKERBOARD_RENDERING 0
 

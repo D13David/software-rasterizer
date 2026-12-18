@@ -3,12 +3,10 @@
 
 #include <atomic>
 
-using atomic_int = std::atomic<int>;
-
 typedef struct ParallelForContext
 {
-    PJD_ALIGN(64)  atomic_int NextIndex;
-    PJD_ALIGN(64)  atomic_int WorkersRemaining;
+    PJD_ALIGN(64)  AtomicInt NextIndex;
+    PJD_ALIGN(64)  AtomicInt WorkersRemaining;
     int             End;
     int             GrainSize;
     ParallelForFunc Func;
@@ -17,7 +15,7 @@ typedef struct ParallelForContext
 
 #define MAX_ASYNC_PARALLEL_FOR 16
 static ParallelForContext AsyncContexts[MAX_ASYNC_PARALLEL_FOR];
-static atomic_int NextAsyncContext;
+static AtomicInt NextAsyncContext;
 
 static void ParallelForWorker(size_t id, void* arg)
 {

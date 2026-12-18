@@ -7,12 +7,9 @@
 #include <assert.h>
 #include <atomic>
 
-using atomic_size = std::atomic<size_t>;
-using atomic_bool = std::atomic<bool>;
-
 typedef struct RangeInt : Range
 {
-    atomic_bool Published;
+    AtomicBool Published;
 } RangeInt;
 
 typedef struct ExportBuffer
@@ -20,11 +17,11 @@ typedef struct ExportBuffer
     size_t      Capacity;
 
     // memory head
-    alignas(64) atomic_size ReservedOffset;
+    alignas(64) AtomicSize ReservedOffset;
 
     // range allocator
     size_t      MaxRanges;
-    alignas(64) atomic_size NextRegionIndex;
+    alignas(64) AtomicSize NextRegionIndex;
     RangeInt*   Ranges;
 
     size_t      PublishedOffset;

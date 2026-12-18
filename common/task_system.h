@@ -1,13 +1,10 @@
 #ifndef PJD_COMMON_TASK_SYSTEM_H
 #define PJD_COMMON_TASK_SYSTEM_H
 
+#include "common/common.h"
 #include "common/thread_pool.h"
 
 #include <atomic>
-
-using atomic_int = std::atomic<int>;
-using atomic_ptr = std::atomic<struct Task*>;
-using atomic_bool = std::atomic<bool>;
 
 typedef struct Task
 {
@@ -16,14 +13,14 @@ typedef struct Task
     void (*func)(Task*, void*);
     void* arg;
 
-    atomic_int deps;
-    atomic_int pending;
+    AtomicInt deps;
+    AtomicInt pending;
 
-    atomic_bool completed;
+    AtomicBool completed;
 
     Task* parent;
 
-    atomic_ptr waiters;
+    AtomicPtr waiters;
     Task* next_waiter;
 } Task;
 

@@ -8,9 +8,9 @@ static void TaskAddWaiter(Task* dep, Task* waiter)
 
     do
     {
-        head = atomic_load(&dep->waiters);
+        head = (Task*)atomic_load(&dep->waiters);
         waiter->next_waiter = head;
-    } while (!atomic_compare_exchange_weak(&dep->waiters, &head, waiter));
+    } while (!atomic_compare_exchange_weak(&dep->waiters, (void**)&head, (void*)waiter));
 }
 
 static void TaskSetParent(Task* child, Task* parent)
@@ -23,7 +23,7 @@ static void TaskFinish(Task* task, ThreadPoolHandle pool)
 {
     atomic_store(&task->completed, true);
 
-    Task* waiter = atomic_exchange(&task->waiters, NULL);
+    Task* waiter = (Task*)atomic_exchange(&task->waiters, NULL);
 
     while (waiter)
     {

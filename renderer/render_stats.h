@@ -3,10 +3,6 @@
 
 #include "common/common.h"
 
-#include <atomic>
-
-using AtomicInt = std::atomic<int>;
-
 struct RenderStats
 {
     PJD_ALIGN(16) AtomicInt TrianglesClipped;

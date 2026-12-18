@@ -17,6 +17,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
+#include "common/atomic_types.h"
+
 #if defined(_MSC_VER)
 #   define PJD_INLINE       __forceinline
 #   define PJD_ALIGN(x)    __declspec(align(x))

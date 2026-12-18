@@ -47,8 +47,8 @@ static MacroTileBin   MacroTileBins[MAX_MACRO_TILES];
 static MacroBinEntry*    MacroBinArena;
 static TileMasks*        MacroBinMasks;
 static uint32_t*         TileBinArena;
-static std::atomic<int>  TileArenaOffset;
-static std::atomic<bool> BinOverflow;
+static AtomicInt         TileArenaOffset;
+static AtomicBool        BinOverflow;
 static int               SliceOffsets[BINNING_MAX_SLICES][MAX_MACRO_TILES];
 
 size_t BinningMemorySize()

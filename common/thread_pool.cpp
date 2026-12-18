@@ -4,6 +4,9 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+#include <immintrin.h>
+
+#define WORKER_SPIN_US 20
 
 typedef struct Job
 {
@@ -22,16 +25,17 @@ typedef struct ThreadPool
 {
     Worker*     Workers;
     int         NumWorkers;
-    bool        StopRequested;
+    AtomicBool  StopRequested;
     bool        FinishRemainingJobs;
     int         WorkersActive;
+    int64_t     SpinTicks;
 
     // job queue
     void*       Buffer;
     int         Capacity;
     int         Head;
     int         Tail;
-    int         Size;
+    AtomicInt   Size;
 
     CRITICAL_SECTION QueueLock;
     CONDITION_VARIABLE WorkAvailable;
@@ -62,6 +66,16 @@ ThreadPoolHandle ThreadPoolCreate(Arena* allocator, int numWorkers, int maxJobs)
     if (pool == NULL) {
         goto failed;
     }
+
+    // move this before any other fail path, so deleting the critical section doesn't need to be extra guarded
+    InitializeCriticalSection(&pool->QueueLock);
+    InitializeConditionVariable(&pool->WorkAvailable);
+    InitializeConditionVariable(&pool->WorkFinished);
+
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    pool->SpinTicks = frequency.QuadPart * WORKER_SPIN_US / 1000000;
+
     pool->NumWorkers = numWorkers;
     pool->StopRequested = false;
     pool->FinishRemainingJobs = true;
@@ -84,10 +98,6 @@ ThreadPoolHandle ThreadPoolCreate(Arena* allocator, int numWorkers, int maxJobs)
     pool->Tail = 0;
     pool->Size = 0;
 
-    InitializeCriticalSection(&pool->QueueLock);
-    InitializeConditionVariable(&pool->WorkAvailable);
-    InitializeConditionVariable(&pool->WorkFinished);
-
     for (int i = 0; i < numWorkers; ++i) 
     {
         pool->Workers[i].Id = i;
@@ -105,17 +115,24 @@ ThreadPoolHandle ThreadPoolCreate(Arena* allocator, int numWorkers, int maxJobs)
         ++threadsCreated;
     }
 
-    if (threadsCreated != numWorkers)
-    {
-        for (int i = 0; i < threadsCreated; ++i) {
-            CloseHandle(pool->Workers[i].Handle);
-        }
-
-        goto failed;
+    if (threadsCreated != numWorkers) {
+        pool->StopRequested = true;
     }
 
     for (int i = 0; i < numWorkers; ++i) {
         ResumeThread(pool->Workers[i].Handle);
+    }
+
+    // if stop was requested we tear down the pool and fail
+    if (pool->StopRequested)
+    {
+        for (int i = 0; i < threadsCreated; ++i) 
+        {
+            WaitForSingleObject(pool->Workers[i].Handle, INFINITE);
+            CloseHandle(pool->Workers[i].Handle);
+        }
+
+        goto failed;
     }
 
     return pool;
@@ -170,32 +187,58 @@ void ThreadPoolWaitForJobs(ThreadPoolHandle pool)
 
 int ThreadPoolAddJob(ThreadPoolHandle pool, void (*proc)(size_t, void*), void* arg)
 {
-    if (pool == NULL || proc == NULL) {
+    return ThreadPoolAddJobs(pool, proc, arg, 1);
+}
+
+int ThreadPoolAddJobs(ThreadPoolHandle pool, void (*proc)(size_t, void*), void* arg, int count)
+{
+    if (pool == NULL || proc == NULL || count <= 0) {
         return 0;
     }
 
     EnterCriticalSection(&pool->QueueLock);
 
     // job queue is full, can't add another job
-    if (pool->StopRequested || pool->Size == pool->Capacity) 
+    const int reserved = pool->StopRequested ? 0 : min(count, pool->Capacity - pool->Size.load(std::memory_order_relaxed));
+    for (int i = 0; i < reserved; ++i)
     {
-        LeaveCriticalSection(&pool->QueueLock);
-        return 0;
+        *((Job*)pool->Buffer + pool->Tail) = { .Proc = proc, .Arg = arg };
+        pool->Tail = (pool->Tail + 1) % pool->Capacity;
     }
 
-    *((Job*)pool->Buffer + pool->Tail) = { .Proc = proc, .Arg = arg };
-    pool->Tail = (pool->Tail + 1) % pool->Capacity;
-    pool->Size = pool->Size + 1;
+    pool->Size.store(pool->Size.load(std::memory_order_relaxed) + reserved, std::memory_order_release);
 
-    WakeConditionVariable(&pool->WorkAvailable);
+    if (reserved == 1) {
+        WakeConditionVariable(&pool->WorkAvailable);
+    } 
+    else {
+        WakeAllConditionVariable(&pool->WorkAvailable);
+    }
+
     LeaveCriticalSection(&pool->QueueLock);
 
-    return 1;
+    return reserved;
 }
 
 int ThreadPoolGetNumWorkers(ThreadPoolHandle pool)
 {
-    return pool->NumWorkers;
+    return pool ? pool->NumWorkers : 0;
+}
+
+static void SpinWaitForWork(ThreadPool* pool)
+{
+    LARGE_INTEGER start, now;
+    QueryPerformanceCounter(&start);
+
+    while (pool->Size.load(std::memory_order_relaxed) == 0 && !pool->StopRequested.load(std::memory_order_relaxed))
+    {
+        QueryPerformanceCounter(&now);
+
+        if (now.QuadPart - start.QuadPart >= pool->SpinTicks)
+            return;
+
+        _mm_pause();
+    }
 }
 
 static DWORD WINAPI ThreadProc(LPVOID arg)
@@ -205,6 +248,8 @@ static DWORD WINAPI ThreadProc(LPVOID arg)
 
     while (true)
     {
+        SpinWaitForWork(pool);
+
         EnterCriticalSection(&pool->QueueLock);
 
         // sleep until we get work
