@@ -19,9 +19,12 @@
 #include "renderer/texture_loader.h"
 #include "renderer/resources.h"
 #include "renderer/commandlist.h"
+#include "renderer/debughud.h"
 
-#define FPS_METER_WIDTH 200
-#define FPS_METER_HEIGHT 70
+#define PROFILER_WIDTH      340
+#define RENDER_STATS_WIDTH  280
+#define FPS_METER_WIDTH     300
+#define FPS_METER_HEIGHT    140
 
 extern bool SceneInitialize();
 extern void SceneDestroy();
@@ -145,12 +148,14 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
             SceneRenderOverlay2D(cmdOverlayBuffer);
         }
 
+        FpsMeterUpdate();
+
         if (ShowPerformanceMetrics)
         {
-            FpsMeterUpdate();
-            FpsMeterDraw(cmdOverlayBuffer, 0, PJD_FB_HEIGHT - 100 - FPS_METER_HEIGHT, FPS_METER_WIDTH, FPS_METER_HEIGHT);
+            const int fpsY = PJD_FB_HEIGHT - HUD_MARGIN - FPS_METER_HEIGHT;
+            FpsMeterDraw(cmdOverlayBuffer, HUD_MARGIN, fpsY, FPS_METER_WIDTH, FPS_METER_HEIGHT);
 #if PJD_USE_RENDER_STATS
-            RenderStatsDraw(cmdOverlayBuffer, PJD_FB_WIDTH - 300, 10);
+            RenderStatsDraw(cmdOverlayBuffer, PJD_FB_WIDTH - HUD_MARGIN - RENDER_STATS_WIDTH, HUD_MARGIN, RENDER_STATS_WIDTH);
 #endif // PJD_USE_RENDER_STATS
         }
 
@@ -173,7 +178,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         }
 
         if (ShowPerformanceMetrics) {
-            ProfilerDrawStats(cmdOverlayBuffer, 10, 10, 300);
+            ProfilerDrawStats(cmdOverlayBuffer, HUD_MARGIN, HUD_MARGIN, PROFILER_WIDTH);
         }
 
         CommandListSubmit(cmdOverlayBuffer);

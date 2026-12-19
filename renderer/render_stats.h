@@ -31,7 +31,7 @@ extern RenderStats Stats;
 
 #if PJD_USE_RENDER_STATS
 void RenderStatsReset();
-void RenderStatsDraw(struct CommandList* commandList, int posX, int posY);
+void RenderStatsDraw(struct CommandList* commandList, int posX, int posY, int width);
 #endif // PJD_USE_RENDER_STATS
 
 #endif // PJD_RENDERER_RENDER_STATS_H

@@ -2,6 +2,7 @@
 #include "renderer/raster.h"
 #include "renderer/raster2d.h"
 #include "renderer/commandlist.h"
+#include "renderer/debughud.h"
 
 #if PJD_USE_RENDER_STATS
 
@@ -21,7 +22,7 @@ void RenderStatsReset()
     Stats.QuadsShaded = 0;
 }
 
-void RenderStatsDraw(CommandList* commandList, int posX, int posY)
+void RenderStatsDraw(CommandList* commandList, int posX, int posY, int width)
 {
     int offsetY = posY;
 
