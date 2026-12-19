@@ -36,6 +36,7 @@ float DeltaTime;
 
 static bool ShowHelp = false;
 static bool WireFrameOverlay = false;
+static bool ScreenshotRequested = false;
 static ULONGLONG LastTime;
 static char ApplicationDataPath[MAX_PATH];
 
@@ -60,7 +61,7 @@ static Command Commands[] =
     { '4',   "Show Depth",               []() { SetDebugMode(DebugMode::DEPTH_BUFFER); } },
 #endif
     { '5',   "Toggle Wireframe Overlay", []() { WireFrameOverlay = !WireFrameOverlay; SetWireframeOverlay(WireFrameOverlay); } },
-    { VK_F11,"Save Screenshot",          []() { CaptureScreenshot(); } },
+    { VK_F11,"Save Screenshot",          []() { ScreenshotRequested = true; } },
     { 0, 0 }
 };
 
@@ -97,14 +98,6 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
             .FrameBufferPtr = frameBuffer
         });
 
-    CommandList* cmdBuffer = CommandListCreate(Lifetime::PERSISTENT, PJD_FRAME_COMMAND_LIST_SIZE);
-    CommandList* cmdOverlayBuffer = CommandListCreate(Lifetime::PERSISTENT, PJD_OVERLAY_COMMAND_LIST_SIZE);
-    if (cmdBuffer == NULL || cmdOverlayBuffer == NULL)
-    {
-        MessageBoxA(NULL, "Failed to create the frame command lists", "Error", MB_OK | MB_ICONERROR);
-        return 0;
-    }
-
     if (!SceneInitialize()) {
         MessageBox(NULL, L"Failed to load mesh", L"Error", MB_OK | MB_ICONERROR);
         return 0;
@@ -113,6 +106,8 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
     FpsMeterInitialize();
 
     LastTime = GetTickCount64();
+
+    bool framePending = false;
 
     while (true)
     {
@@ -123,25 +118,24 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         HandleUserInput();
 
         ProfilerReset();
-#if PJD_USE_RENDER_STATS
-        RenderStatsReset();
-#endif // PJD_USE_RENDER_STATS
 
         BeginFrame();
 
+        CommandList* cmdBuffer = CommandListCreate(Lifetime::FRAME, PJD_FRAME_COMMAND_LIST_SIZE);
+        CommandList* cmdOverlayBuffer = CommandListCreate(Lifetime::FRAME, PJD_OVERLAY_COMMAND_LIST_SIZE);
+        if (cmdBuffer == NULL || cmdOverlayBuffer == NULL)
+        {
+            Trace("Failed to create the frame command lists");
+            break;
+        }
+
         {
             PROFILE_AUTO("Scene Frame Record");
-            CommandListReset(cmdBuffer);
             SceneRenderFrame(cmdBuffer);
             CmdResolve(cmdBuffer);
         }
 
-        {
-            PROFILE_AUTO("Scene Frame Render");
-            CommandListSubmit(cmdBuffer);
-        }
-
-        CommandListReset(cmdOverlayBuffer);
+        CommandListSubmit(cmdBuffer);
 
         {
             PROFILE_AUTO("Scene Overlay 2D");
@@ -183,10 +177,31 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
 
         CommandListSubmit(cmdOverlayBuffer);
 
-        if (!Thirteen::Render()) {
-            break;
+        if (framePending)
+        {
+            PROFILE_AUTO("Present");
+
+            PresentBegin();
+
+            if (ScreenshotRequested)
+            {
+                CaptureScreenshot();
+                ScreenshotRequested = false;
+            }
+
+            const bool running = Thirteen::Render();
+
+            PresentEnd();
+
+            if (!running) {
+                break;
+            }
         }
+
+        framePending = true;
     }
+    
+    WaitIdle();
 
     SceneDestroy();
     ResourcesRelease(Lifetime::SCENE);

@@ -14,7 +14,7 @@
 struct TextureSlot
 {
     TextureView View;
-    Lifetime    Lifetime;
+    LifetimeId  Lifetime;
 };
 
 #define CHECKERBOARD_SIZE 1024
@@ -287,7 +287,7 @@ TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int w
     }
 
     slot->View = view;
-    slot->Lifetime = lifetime;
+    slot->Lifetime = ResourcesGetLifetimeId(lifetime);
     return handle;
 }
 
@@ -334,7 +334,7 @@ bool TexturesCreateBuiltins()
     return result;
 }
 
-bool TextureResolve(TextureHandle texture, TextureView* view, Lifetime* textureLifetime /*= NULL*/)
+bool TextureResolve(TextureHandle texture, TextureView* view, LifetimeId* textureLifetime /*= NULL*/)
 {
     TextureSlot* slot = TexturePool.Get(texture);
     if (slot == NULL) {

@@ -13,6 +13,10 @@ PJD_DEFINE_HANDLE(Pipeline);
 
 #define MAX_INPUT_ELEMENTS 8
 
+typedef uint8_t LifetimeId;
+
+typedef uint64_t FenceValue;
+
 struct ModeDesc
 {
     uint32_t    Width;

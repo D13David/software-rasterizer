@@ -3,6 +3,7 @@
 #include "renderer/raster_internal.h"
 #include "renderer/raster_types.h"
 #include "renderer/input_stream.h"
+#include "renderer/commandlist.h"
 #include "common/handle_pool.h"
 
 #define DEFAULT_PERSISTENT_SIZE ((size_t)64 * 1024 * 1024)
@@ -14,30 +15,33 @@
 
 struct BufferSlot
 {
-    void*    Data;
-    size_t   Size;
-    Lifetime Lifetime;
+    void*      Data;
+    size_t     Size;
+    LifetimeId Lifetime;
 };
 
 struct InputLayoutSlot
 {
     InputLayout InputLayout;
-    Lifetime    Lifetime;
+    LifetimeId  Lifetime;
 };
 
 struct PipelineSlot
 {
-    Pipeline* Data;
-    Lifetime  Lifetime;
+    Pipeline*  Data;
+    LifetimeId Lifetime;
 };
 
 PJD_DEFINE_POOL(Buffer, MAX_BUFFERS);
 PJD_DEFINE_POOL(InputLayout, MAX_INPUT_LAYOUTS);
 PJD_DEFINE_POOL(Pipeline, MAX_PIPELINES);
 
-static Arena LifetimeMemory[(int)Lifetime::COUNT];
+static Arena LifetimeMemory[LIFETIME_ID_COUNT];
 static Arena ScratchMemory;
-static uint32_t ReleaseCounts[(int)Lifetime::COUNT];
+static uint32_t ReleaseCounts[LIFETIME_ID_COUNT];
+static int FrameSlot;
+static FenceValue FrameSlotFences[MAX_FRAMES_IN_FLIGHT];
+static FenceValue LastUse[LIFETIME_ID_COUNT];
 
 static size_t SizeOrDefault(size_t size, size_t fallback)
 {
@@ -53,7 +57,7 @@ static void ResetResourcePools()
     PipelinePoolReset();
 }
 
-static void ReleaseResourcePools(Lifetime lifetime)
+static void ReleaseResourcePools(LifetimeId lifetime)
 {
     MeshPoolReleaseLifetime(lifetime);
     TexturePoolReleaseLifetime(lifetime);
@@ -64,17 +68,28 @@ static void ReleaseResourcePools(Lifetime lifetime)
 
 bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize)
 {
-    const size_t sizes[(int)Lifetime::COUNT] =
+    static_assert(MAX_FRAMES_IN_FLIGHT == 2, "frame arena names not matching");
+
+    const size_t frameSize = SizeOrDefault(desc.FrameSize, DEFAULT_FRAME_SIZE);
+    const size_t sizes[LIFETIME_ID_COUNT] =
     {
         SizeOrDefault(desc.PersistentSize, DEFAULT_PERSISTENT_SIZE) + engineSize,
         SizeOrDefault(desc.SceneSize, DEFAULT_SCENE_SIZE),
-        SizeOrDefault(desc.FrameSize, DEFAULT_FRAME_SIZE)
+        frameSize,
+        frameSize
     };
-    static const char* names[(int)Lifetime::COUNT] = { "persistent", "scene", "frame" };
+    static const char* names[LIFETIME_ID_COUNT] = { "persistent", "scene", "frame 0", "frame 1"};
 
     bool ok = true;
-    for (int i = 0; i < (int)Lifetime::COUNT; ++i) {
+    for (int i = 0; i < LIFETIME_ID_COUNT; ++i) {
         ok &= ArenaCreate(&LifetimeMemory[i], names[i], sizes[i]);
+    }
+    FrameSlot = 0;
+    for (FenceValue& fence : FrameSlotFences) {
+        fence = 0;
+    }
+    for (FenceValue& fence : LastUse) {
+        fence = 0;
     }
     ok &= ArenaCreate(&ScratchMemory, "scratch", SizeOrDefault(desc.ScratchSize, DEFAULT_SCRATCH_SIZE));
 
@@ -97,10 +112,18 @@ void ResourcesDestroy()
     ArenaDestroy(&ScratchMemory);
 }
 
-Arena* ResourcesGetMemory(Lifetime lifetime)
+LifetimeId ResourcesGetLifetimeId(Lifetime lifetime)
 {
     assert(lifetime < Lifetime::COUNT);
-    return &LifetimeMemory[(int)lifetime];
+    if (lifetime == Lifetime::FRAME) {
+        return (LifetimeId)(LIFETIME_ID_FRAME + FrameSlot);
+    }
+    return (LifetimeId)lifetime;
+}
+
+Arena* ResourcesGetMemory(Lifetime lifetime)
+{
+    return &LifetimeMemory[ResourcesGetLifetimeId(lifetime)];
 }
 
 Arena* ResourcesGetScratchMemory()
@@ -108,22 +131,51 @@ Arena* ResourcesGetScratchMemory()
     return &ScratchMemory;
 }
 
+static void ReleaseLifetimeId(LifetimeId lifetime)
+{
+    ReleaseResourcePools(lifetime);
+
+    ArenaReset(&LifetimeMemory[lifetime]);
+    ++ReleaseCounts[(int)lifetime];
+}
+
 void ResourcesRelease(Lifetime lifetime)
 {
     assert(lifetime == Lifetime::SCENE || lifetime == Lifetime::FRAME);
 
-    FlushDraws();
+    WaitIdle();
 
-    ReleaseResourcePools(lifetime);
+    if (lifetime == Lifetime::FRAME)
+    {
+        for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+            ReleaseLifetimeId((LifetimeId)(LIFETIME_ID_FRAME + i));
+        }
+        return;
+    }
 
-    ArenaReset(ResourcesGetMemory(lifetime));
-    ++ReleaseCounts[(int)lifetime];
+    ReleaseLifetimeId((LifetimeId)lifetime);
 }
 
-uint32_t ResourcesGetReleaseCount(Lifetime lifetime)
+void ResourcesBeginFrame()
 {
-    assert(lifetime < Lifetime::COUNT);
-    return ReleaseCounts[(int)lifetime];
+    FrameSlotFences[FrameSlot] = GetLastSubmittedFence();
+    FrameSlot = (FrameSlot + 1) % MAX_FRAMES_IN_FLIGHT;
+
+    const LifetimeId lifetime = (LifetimeId)(LIFETIME_ID_FRAME + FrameSlot);
+    FenceWait(max(FrameSlotFences[FrameSlot], LastUse[lifetime]));
+    ReleaseLifetimeId(lifetime);
+}
+
+void ResourcesNotUse(LifetimeId lifetime, FenceValue fence)
+{
+    assert(lifetime < LIFETIME_ID_COUNT);
+    LastUse[lifetime] = max(LastUse[lifetime], fence);
+}
+
+uint32_t ResourcesGetReleaseCount(LifetimeId lifetime)
+{
+    assert(lifetime < LIFETIME_ID_COUNT);
+    return ReleaseCounts[lifetime];
 }
 
 // ----------------------------------------------------------------------------
@@ -146,7 +198,7 @@ BufferHandle BufferCreate(Lifetime lifetime, size_t size, const void* initialDat
 
     slot->Data = data;
     slot->Size = size;
-    slot->Lifetime = lifetime;
+    slot->Lifetime = ResourcesGetLifetimeId(lifetime);
 
     if (initialData) {
         memcpy(data, initialData, size);
@@ -219,7 +271,7 @@ InputLayoutHandle InputLayoutCreate(Lifetime lifetime, const InputElementDescrip
     if (handle != InputLayoutHandle::INVALID)
     {
         InputLayoutInitialize(&slot->InputLayout, resolved, numElements);
-        slot->Lifetime = lifetime;
+        slot->Lifetime = ResourcesGetLifetimeId(lifetime);
     }
     else {
         Trace("input layout ppol full (%d layouts)\n", MAX_INPUT_ELEMENTS);
@@ -269,7 +321,7 @@ PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
         InputLayoutInitialize(&pipeline->Layout, layout->Elements, layout->NumElements);
 
         slot->Data = pipeline;
-        slot->Lifetime = lifetime;
+        slot->Lifetime = ResourcesGetLifetimeId(lifetime);
     }
     else
     {
@@ -280,7 +332,7 @@ PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
     return handle;
 }
 
-const struct Pipeline* PipelineResolve(PipelineHandle pipeline, Lifetime* lifetime)
+const struct Pipeline* PipelineResolve(PipelineHandle pipeline, LifetimeId* lifetime)
 {
     const PipelineSlot* slot = PipelinePool.Get(pipeline);
     if (slot != NULL)

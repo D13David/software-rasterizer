@@ -28,6 +28,6 @@ const struct InputLayout* InputLayoutResolve(InputLayoutHandle layout);
 
 // pipeline API
 PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc);
-const struct Pipeline* PipelineResolve(PipelineHandle pipeline, Lifetime* lifetime);
+const struct Pipeline* PipelineResolve(PipelineHandle pipeline, LifetimeId* lifetime);
 
 #endif // PJD_RENDERER_RESOURCES_H

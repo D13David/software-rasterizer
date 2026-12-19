@@ -37,12 +37,8 @@ static bool         FlushInProgress;
 static const Pipeline* ExecPipeline;
 static TextureView  ExecTexture;
 static Target2D     Exec2DTarget;
+static ExecuteSettings ExecSettings;
 static bool         IsExecuting;
-
-// immediate api, kept during portin stage
-static CommandList  ImmediateCommandList;
-static DrawCallState ImmediateState;
-static Lifetime     ImmediateTextureLifetime;
 
 static VertexTransformDraw  BatchDraws[MAX_DRAWS_PER_FLUSH];
 static VertexTransformChunk BatchChunks[MAX_VERTEX_TRANSFORM_CHUNKS];
@@ -52,7 +48,12 @@ static VertexTransformStats BatchChunkStats[MAX_VERTEX_TRANSFORM_CHUNKS];
 static VertexTransformBatch Batch;
 static int                  TransformedChunks;
 
+static TextureView          CheckerboardView;
+
 static BOOL         WireframeOverlay;
+#if PJD_DEBUG_VIEW_ENABLED
+static DebugMode    RequestedDebugMode;
+#endif //PJD_DEBUG_VIEW_ENABLED
 
 static void FlushPendingDraws(bool);
 
@@ -96,8 +97,9 @@ void RasterizerInitialize(const RasterizerDesc& init)
     };
 
 #if PJD_DEBUG_VIEW_ENABLED
-    Ctx.DebugMode = DebugMode::NONE;
+    RequestedDebugMode = DebugMode::NONE;
 #endif
+    WireframeOverlay = false;
 
     for (float& zmax : TileZMax) {
         zmax = FLT_MAX;
@@ -151,16 +153,19 @@ void RasterizerInitialize(const RasterizerDesc& init)
     TriangleBinningInitialize(persistentMemory);
 
     CHECKED(TexturesCreateBuiltins());
+    CHECKED(TextureResolve(TextureGetCheckerboard(), &CheckerboardView));
     
     NumPendingDraws = 0;
     PendingWireframe = false;
     FlushInProgress = false;
     IsExecuting = false;
+
+    RenderThreadStart();
 }
 
 void RasterizerDestroy()
 {
-    FlushDraws();
+    RenderThreadStop();
 
     ThreadPoolDestroy(ThreadPool, ShutdownMode::IMMEDIATE);
     ThreadPool = NULL;
@@ -182,13 +187,19 @@ void SetWireframeOverlay(bool enabled)
 #if PJD_DEBUG_VIEW_ENABLED
 void SetDebugMode(DebugMode mode)
 {
-    Ctx.DebugMode = mode;
+    RequestedDebugMode = mode;
 }
 #endif
 
-void FlushDraws()
+ExecuteSettings RasterGetExecuteSettings()
 {
-    FlushPendingDraws(true);
+    ExecuteSettings settings = {};
+    settings.WireframeOverlay = WireframeOverlay;
+    settings.ShowPerformanceMetrics = ShowPerformanceMetrics;
+#if PJD_DEBUG_VIEW_ENABLED
+    settings.DebugMode = (uint8_t)RequestedDebugMode;
+#endif // PJD_DEBUG_VIEW_ENABLED
+    return settings;
 }
 
 void GetViewport(uint32_t* width, uint32_t* height)
@@ -463,6 +474,14 @@ static void FlushPendingDraws(bool resetExportBuffer)
 void BeginFrame()
 {
     ResourcesRelease(Lifetime::FRAME);
+    RenderThreadBeginFrame();
+}
+
+void ExecuteFrameBegin()
+{
+#if PJD_USE_RENDER_STATS
+    RenderStatsPublish();
+#endif // PJD_USE_RENDER_STATS
 }
 
 static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
@@ -476,7 +495,7 @@ static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
     state.PixelShader = pipeline->PixelShader;
     state.Texture = ExecTexture;
     state.Filter = pipeline->Filter;
-    state.DrawMode = WireframeOverlay ? DrawMode::WIREFRAME : pipeline->Mode;
+    state.DrawMode = ExecSettings.WireframeOverlay ? DrawMode::WIREFRAME : pipeline->Mode;
     state.DepthWriteEnabled = pipeline->DepthWriteEnabled;
     state.ShaderCanDiscard = pipeline->ShaderCanDiscard;
 
@@ -573,6 +592,8 @@ static void ExecuteResolveFrameBuffer()
     }
 #endif
 
+    RenderThreadAcquireFrameBuffer();
+
     rgba8* outCB = (rgba8*)Ctx.Out.CB;
 #if ENABLE_TILED_FRAMEBUFFER_LAYOUT
     ParallelFor(ThreadPool, 0, TILE_COUNT_X*TILE_COUNT_Y, 8, ResolveTiledFrameBuffer, true, NULL);
@@ -598,7 +619,7 @@ static void ExecuteResolveFrameBuffer()
     memcpy(outCB, ColorBuffer[Frame], PJD_FB_WIDTH * PJD_FB_HEIGHT * sizeof(uint32_t));
 #endif
 
-    if (ShowPerformanceMetrics) {
+    if (ExecSettings.ShowPerformanceMetrics) {
         ExportBufferBucketsDebugDraw(ExportBuffer, 0, 300, PJD_FB_WIDTH / 4, 50);
     }
 
@@ -609,6 +630,9 @@ static Target2D Begin2D()
 {
     if (Exec2DTarget == Target2D::COLOR_BUFFER) {
         FlushPendingDraws(true);
+    }
+    else {
+        RenderThreadAcquireFrameBuffer();
     }
     return Exec2DTarget;
 }
@@ -630,7 +654,7 @@ static void ExecuteShape2D(CmdType type, const CmdDataDrawShape2D* cmd)
     }
 }
 
-void ExecuteCommandList(const CommandList* list)
+void ExecuteCommandList(const CommandList* list, size_t endOffset, const ExecuteSettings& settings)
 {
     assert(!IsExecuting && "command list can't be submitted while on runs");
     if (IsExecuting) {
@@ -638,12 +662,17 @@ void ExecuteCommandList(const CommandList* list)
     }
     IsExecuting = true;
 
+    ExecSettings = settings;
+#if PJD_DEBUG_VIEW_ENABLED
+    Ctx.DebugMode = (DebugMode)settings.DebugMode;
+#endif // PJD_DEBUG_VIEW_ENABLED
+
     ExecPipeline = NULL;
-    TextureResolve(TextureGetCheckerboard(), &ExecTexture);
+    ExecTexture = CheckerboardView;
     Exec2DTarget = Target2D::SCREEN;
 
     const uint8_t* ptr = list->Base;
-    const uint8_t* end = list->Base + list->Offset;
+    const uint8_t* end = list->Base + endOffset;
 
     while (ptr < end)
     {
@@ -695,10 +724,15 @@ void ExecuteCommandList(const CommandList* list)
         ptr += header->Size;
     }
 
+    if (NumPendingDraws > 0) {
+        FlushPendingDraws(true);
+    }
+
     IsExecuting = false;
 }
 
 void SaveScreenshot(const char* filename)
 {
+    assert(RenderThreadIsPresenting() && "SaveScreenshot outside of PresentBegin and PresentEnd");
     ImageWriteTga(filename, PJD_FB_WIDTH, PJD_FB_HEIGHT, (uint8_t*)Ctx.Out.CB);
 }

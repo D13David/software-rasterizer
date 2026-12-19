@@ -5,6 +5,7 @@
 #include "renderer/raster.h"
 #include "renderer/raster_internal.h"
 #include "renderer/raster2d.h"
+#include "renderer/resources_internal.h"
 
 #define DEFAULT_ALIGNMENT 16
 
@@ -23,7 +24,7 @@ enum class CmdType : uint8_t
     WRITESTRING
 };
 
-typedef struct CmdDataHeader
+struct CmdDataHeader
 {
     CmdType  Type;
     uint8_t  Pad;
@@ -96,7 +97,10 @@ struct CommandList
     bool     Overflowed;
 
     uint32_t ReferencedLifetimes;
-    uint32_t ReleaseCounts[(int)Lifetime::COUNT];
+    uint32_t ReleaseCounts[LIFETIME_ID_COUNT];
+
+    LifetimeId MemoryLifetime;
+    FenceValue LastSubmit;
 };
 
 void* CommandListAllocate(CommandList* list, CmdType type, size_t size);
@@ -116,6 +120,27 @@ static PJD_INLINE size_t CommandListRemaining(CommandList* list)
 
 void CommandListInitialize(CommandList* list, void* memory, size_t capacity);
 
-void ExecuteCommandList(const CommandList* list);
+//-----------------------------------------------------------------------------
+// Render Thread
+//-----------------------------------------------------------------------------
+struct ExecuteSettings
+{
+    bool        WireframeOverlay;
+    bool        ShowPerformanceMetrics;
+    uint8_t     DebugMode;
+};
+
+void RenderThreadStart();
+void RenderThreadStop();
+void RenderThreadBeginFrame();
+void RenderThreadAcquireFrameBuffer();
+bool RenderThreadIsPresenting();
+
+//-----------------------------------------------------------------------------
+// Backend
+//-----------------------------------------------------------------------------
+ExecuteSettings RasterGetExecuteSettings();
+void ExecuteCommandList(const CommandList* commandList, size_t end, const ExecuteSettings& settings);
+void ExecuteFrameBegin();
 
 #endif // PJD_RENDERER_COMMANDLIST_INTERNAL_H

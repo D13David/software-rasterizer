@@ -43,7 +43,10 @@
 template<typename F>
 struct Scoped { F f; ~Scoped() { f(); } };
 
-//template<typename F> Scoped<F> scoped(F f) { return Scoped<F>{f}; }
+template<typename F>
+Scoped<F> makeScoped(F f) {
+    return { f };
+}
 
 PJD_INLINE const char* Format(const char* fmt, ...)
 {

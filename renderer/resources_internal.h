@@ -9,15 +9,29 @@
 #define MAX_INPUT_LAYOUTS  256
 #define MAX_PIPELINES     1024
 
+#define MAX_FRAMES_IN_FLIGHT 2
+
+#define LIFETIME_ID_PERSISTENT 0
+#define LIFETIME_ID_SCENE      1
+#define LIFETIME_ID_FRAME      2
+#define LIFETIME_ID_COUNT      (LIFETIME_ID_FRAME + MAX_FRAMES_IN_FLIGHT)
+
 struct BufferView
 {
-    void*    Data;
-    size_t   Size;
-    Lifetime Lifetime;
+    void*      Data;
+    size_t     Size;
+    LifetimeId Lifetime;
 };
 
 bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize);
 void ResourcesDestroy();
-uint32_t ResourcesGetReleaseCount(Lifetime lifetime);
+
+LifetimeId ResourcesGetLifetimeId(Lifetime lifetime);
+
+uint32_t ResourcesGetReleaseCount(LifetimeId lifetime);
+
+void ResourcesNotUse(LifetimeId, FenceValue fence);
+
+void ResourcesBeginFrame();
 
 #endif // PJD_RENDERER_RESOURCES_INTERNAL_H

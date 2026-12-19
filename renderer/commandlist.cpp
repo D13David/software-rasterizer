@@ -2,13 +2,13 @@
 #include "renderer/resources_internal.h"
 #include "renderer/texture_loader.h"
 
-static void CommandListReference(CommandList* commandList, Lifetime lifetime)
+static void CommandListReference(CommandList* commandList, LifetimeId lifetime)
 {
-    const uint32_t bit = 1u << (int)lifetime;
+    const uint32_t bit = 1u << lifetime;
     if ((commandList->ReferencedLifetimes & bit) == 0)
     {
         commandList->ReferencedLifetimes |= bit;
-        commandList->ReleaseCounts[(int)lifetime] = ResourcesGetReleaseCount(lifetime);
+        commandList->ReleaseCounts[lifetime] = ResourcesGetReleaseCount(lifetime);
     }
 }
 
@@ -26,11 +26,14 @@ CommandList* CommandListCreate(Lifetime lifetime, size_t capacity)
     }
 
     CommandListInitialize(commandList, memory, capacity);
+    commandList->MemoryLifetime = ResourcesGetLifetimeId(lifetime);
     return commandList;
 }
 
 void CommandListReset(CommandList* commandList)
 {
+    FenceWait(commandList->LastSubmit);
+
     commandList->Offset = 0;
     commandList->NumCommands = 0;
     commandList->Overflowed = false;
@@ -40,33 +43,6 @@ void CommandListReset(CommandList* commandList)
 bool CommandListIsValid(const CommandList* commandList)
 {
     return !commandList->Overflowed;
-}
-
-void CommandListSubmit(const CommandList* commandList)
-{
-    assert(commandList != NULL);
-
-    if (commandList->Overflowed)
-    {
-        Trace("command commandList overflowed (%zu bytes), cannot be submitted\n", commandList->Capacity);
-        return;
-    }
-
-    if (commandList->NumCommands == 0) {
-        return;
-    }
-
-    for (int i = 0; i < (int)Lifetime::COUNT; ++i)
-    {
-        if ((commandList->ReferencedLifetimes & (1u << i)) != 0 && commandList->ReleaseCounts[i] != ResourcesGetReleaseCount((Lifetime)i))
-        {
-            assert(false && "command commandList references a released resource lifetime");
-            Trace("command commandList outlived a resource release, cannot be submitted\n");
-            return;
-        }
-    }
-
-    ExecuteCommandList(commandList);
 }
 
 void* CommandListAllocate(CommandList* commandList, CmdType type, size_t size)
@@ -105,7 +81,7 @@ void CmdClear(CommandList* commandList, rgba8 color)
 }
 void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline)
 {
-    Lifetime lifetime;
+    LifetimeId lifetime;
     const Pipeline* pso = PipelineResolve(pipeline, &lifetime);
     if (auto* cmd = CommandListRecord<CmdDataSetPipeline>(commandList))
     {
@@ -118,7 +94,7 @@ void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline)
 void CmdSetTexture(CommandList* commandList, TextureHandle texture)
 {
     TextureView view;
-    Lifetime lifetime;
+    LifetimeId lifetime;
     if (!TextureResolve(texture, &view, &lifetime)) {
         TextureResolve(TextureGetCheckerboard(), &view, &lifetime);
     }

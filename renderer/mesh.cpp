@@ -17,7 +17,7 @@ struct MeshSlot
     int                    NumSurfaces;
     MeshAnimSeq*           AnimSeqs;
     int                    NumAnimSeqs;
-    Lifetime               Lifetime;
+    LifetimeId             Lifetime;
 };
 
 static void DestroySlot(MeshHandle mesh, MeshSlot* slot)
@@ -92,7 +92,7 @@ MeshHandle MeshCreate(Lifetime lifetime, const MeshDesc& desc)
     mesh->NumSurfaces = desc.NumSurfaces;
     mesh->AnimSeqs = animSeqs;
     mesh->NumAnimSeqs = desc.NumAnimSeqs;
-    mesh->Lifetime = lifetime;
+    mesh->Lifetime = ResourcesGetLifetimeId(lifetime);
 
     return handle;
 }

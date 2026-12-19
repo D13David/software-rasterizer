@@ -9,7 +9,12 @@ typedef struct CommandList CommandList;
 CommandList* CommandListCreate(Lifetime lifetime, size_t capacity);
 void CommandListReset(CommandList* commandList);
 bool CommandListIsValid(const CommandList* commandList);
-void CommandListSubmit(const CommandList* commandList);
+FenceValue CommandListSubmit(CommandList* commandList);
+
+bool FenceIsComplete(FenceValue fence);
+void FenceWait(FenceValue fence);
+FenceValue GetLastSubmittedFence();
+void WaitIdle();
 
 void CmdClear(CommandList* commandList, rgba8 color);
 void CmdSetTexture(CommandList* commandList, TextureHandle texture);

@@ -13,8 +13,6 @@
 #define MAX_STACK 64
 #define NAME_LENGTH 64
 
-#define ASSERT_MAIN_THREAD() assert(IsMainThread())
-
 struct ProfileStackEntry
 {
     size_t  Id;
@@ -32,17 +30,24 @@ struct ProfileNode
     int     Count;
 };
 
+struct ProfileStack
+{
+    ProfileStackEntry Entries[MAX_STACK];
+    int               Top;
+};
+
 struct ProfilingContext
 {
+    SRWLOCK             Lock;
     ProfileNode         Nodes[MAX_NODES];
     size_t              NumNodes;
-    ProfileStackEntry   Stack[MAX_STACK];
-    int                 StackTop;
+    ProfileNode         LastFrame[MAX_NODES];
+    int                 NumLastFrame;
     LARGE_INTEGER       TimerFreq;
-    DWORD               MainThreadId;
 };
 
 static ProfilingContext Context;
+static PJD_THREAD_LOCAL ProfileStack Stack;
 
 static PJD_INLINE double GetTimeMilliseconds()
 {
@@ -51,74 +56,83 @@ static PJD_INLINE double GetTimeMilliseconds()
     return (double)t.QuadPart / Context.TimerFreq.QuadPart * 1000.0;
 }
 
-static PJD_INLINE int IsMainThread()
+static void ResetNode(ProfileNode* node)
 {
-    return GetCurrentThreadId() == Context.MainThreadId;
+    node->Sum = 0.0;
+    node->Min = DBL_MAX;
+    node->Max = 0.0;
+    node->Count = 0;
 }
 
 void ProfilerInitialize()
 {
+    InitializeSRWLock(&Context.Lock);
     QueryPerformanceFrequency(&Context.TimerFreq);
     Context.NumNodes = 0;
-    Context.StackTop = 0;
-    Context.MainThreadId = GetCurrentThreadId();
+    Context.NumLastFrame = 0;
 }
 
 size_t ProfileRegisterNode(const char* name)
 {
     assert(name != nullptr);
-    assert(Context.NumNodes < MAX_NODES);
 
-    ASSERT_MAIN_THREAD();
-    size_t id = Context.NumNodes;
+    AcquireSRWLockExclusive(&Context.Lock);
+    
+    size_t id = 0;
+    while (id < Context.NumNodes && strncmp(Context.Nodes[id].Name, name, NAME_LENGTH - 1) != 0) {
+        ++id;
+    }
 
-    strncpy_s(Context.Nodes[id].Name, name, NAME_LENGTH);
+    if (id == Context.NumNodes)
+    {
+        assert(Context.NumNodes < MAX_NODES);
 
-    Context.Nodes[id].Sum = 0.0;
-    Context.Nodes[id].Min = DBL_MAX;
-    Context.Nodes[id].Max = 0.0;
-    Context.Nodes[id].Count = 0;
+        size_t id = Context.NumNodes;
+        strncpy_s(Context.Nodes[id].Name, name, NAME_LENGTH);
+        ResetNode(&Context.Nodes[id]);
 
-    Context.NumNodes++;
+        Context.NumNodes++;
+    }
+
+    ReleaseSRWLockExclusive(&Context.Lock);
+
     return id;
 }
 
 void ProfileStackPushId(size_t id)
 {
-    ASSERT_MAIN_THREAD();
-    assert(Context.StackTop < MAX_STACK);
-    Context.Stack[Context.StackTop++] = { id, GetTimeMilliseconds() };
+    assert(Stack.Top < MAX_STACK);
+    Stack.Entries[Stack.Top++] = { id, GetTimeMilliseconds() };
 }
 
 void ProfileStackPop()
 {
-    ASSERT_MAIN_THREAD();
-    assert(Context.StackTop > 0);
+    assert(Stack.Top > 0);
 
-    ProfileStackEntry entry = Context.Stack[--Context.StackTop];
+    ProfileStackEntry entry = Stack.Entries[--Stack.Top];
     double duration = GetTimeMilliseconds() - entry.StartTimeMs;
+
+    AcquireSRWLockExclusive(&Context.Lock);
     ProfileNode* node = &Context.Nodes[entry.Id];
 
     node->Count++;
     node->Sum += duration;
     if (duration < node->Min) node->Min = duration;
     if (duration > node->Max) node->Max = duration;
-}
-
-double ProfileGetAverage(ProfileNode* node)
-{
-    return node->Count ? node->Sum / node->Count : 0.0;
+    ReleaseSRWLockExclusive(&Context.Lock);
 }
 
 void ProfilerReset()
 {
-    for (int i = 0; i < Context.NumNodes; i++)
+    AcquireSRWLockExclusive(&Context.Lock);
+    memcpy(Context.LastFrame, Context.Nodes, Context.NumNodes * sizeof(ProfileNode));
+    Context.NumLastFrame = Context.NumNodes;
+    for (size_t i = 0; i < Context.NumNodes; i++)
     {
-        ProfileNode* node = &Context.Nodes[i];
-        node->Sum = 0.0;
-        node->Count = 0;
+        Context.Nodes[i].Sum = 0.0;
+        Context.Nodes[i].Count = 0;
     }
-    Context.StackTop = 0;
+    ReleaseSRWLockExclusive(&Context.Lock);
 }
 
 
@@ -127,9 +141,9 @@ void ProfilerDrawStats(CommandList* commandList, int posX, int posY, int width)
     const float maxFrameBudgetMs = 1000.0f / 30.0f;
     int offsetY = posY - 16;
 
-    for (int i = 0; i < Context.NumNodes; i++)
+    for (size_t i = 0; i < Context.NumNodes; i++)
     {
-        ProfileNode* node = &Context.Nodes[i];
+        const ProfileNode* node = &Context.LastFrame[i];
         if (node->Count == 0) {
             continue;
         }

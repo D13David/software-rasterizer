@@ -21,7 +21,7 @@
     void type##Destroy(type##Handle handle);                                 \
     bool type##IsValid(type##Handle handle);                                 \
     void type##PoolReset();                                                  \
-    void type##PoolReleaseLifetime(Lifetime lifetime);                       \
+    void type##PoolReleaseLifetime(LifetimeId lifetime);                     \
 
 #define PJD_DEFINE_POOL_2(type, capacity) PJD_DEFINE_POOL_3(type, capacity, nullptr)
 
@@ -37,7 +37,7 @@
     void type##PoolReset() {                                                 \
         type##Pool.Reset();                                                  \
     }                                                                        \
-    void type##PoolReleaseLifetime(Lifetime lifetime) {                      \
+    void type##PoolReleaseLifetime(LifetimeId lifetime) {                    \
         type##Pool.ForEach([lifetime](type##Handle handle, type##Slot* slot) { \
             if (slot->Lifetime == lifetime) {                                \
                 type##Pool.Free(handle);                                     \
