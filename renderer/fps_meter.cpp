@@ -7,10 +7,6 @@
 #include <algorithm>
 
 #define HISTORY_SIZE 256
-#define SUMMARY_INTERVAL_SECONDS 0.25
-
-#define BUDGET_60_MS (1000.0f / 60.0f)
-#define BUDGET_30_MS (1000.0f / 30.0f)
 
 struct FpsMeterContext
 {
@@ -44,21 +40,9 @@ static int64_t QueryTicks()
 
 static rgba8 FrameTimeColor(float ms)
 {
-    if (ms <= BUDGET_60_MS * 1.05f) return HUD_COLOR_GOOD;
-    if (ms <= BUDGET_30_MS * 1.05f) return HUD_COLOR_WARN;
+    if (ms <= HUD_BUDGET_60_MS * 1.05f) return HUD_COLOR_GOOD;
+    if (ms <= HUD_BUDGET_30_MS * 1.05f) return HUD_COLOR_WARN;
     return HUD_COLOR_BAD;
-}
-
-static float GraphScale(float maxMs)
-{
-    const float steps[] = { BUDGET_60_MS, BUDGET_30_MS, 2 * BUDGET_30_MS, 4 * BUDGET_30_MS, 8 * BUDGET_30_MS, 16 * BUDGET_30_MS };
-    for (float step : steps)
-    {
-        if (maxMs <= step) {
-            return step;
-        }
-    }
-    return max(maxMs, steps[PJD_ARRAY_SIZE(steps) - 1]);
 }
 
 static void RefreshSummary()
@@ -85,7 +69,7 @@ static void RefreshSummary()
     Context.MinMs = *std::min_element(sorted, sorted + Context.Count);
     Context.MaxMs = *std::max_element(sorted, sorted + Context.Count);
     Context.LowFps = 1000.0f / sorted[percentile99];
-    Context.ScaleMs = GraphScale(Context.MaxMs);
+    Context.ScaleMs = HudTimeScale(Context.MaxMs);
 }
 
 void FpsMeterInitialize()
@@ -112,7 +96,7 @@ void FpsMeterUpdate()
     Context.SummarySumMs += frameMs;
     Context.SummaryFrames++;
 
-    if ((ticks - Context.SummaryTicks) * Context.TicksToMs >= SUMMARY_INTERVAL_SECONDS * 1000.0)
+    if ((ticks - Context.SummaryTicks) * Context.TicksToMs >= HUD_REFRESH_SECONDS * 1000.0)
     {
         Context.SummaryTicks = ticks;
         RefreshSummary();
@@ -164,7 +148,7 @@ void FpsMeterDraw(CommandList* commandList, int x, int y, int width, int height)
         CmdDrawRectangle(commandList, barX, graphBottom - h, barW > 2 ? barW - 1 : barW, h, FrameTimeColor(ms), FillStyle::SOLID_FILL);
     }
 
-    const float budgets[] = { BUDGET_60_MS, BUDGET_30_MS };
+    const float budgets[] = { HUD_BUDGET_60_MS, HUD_BUDGET_30_MS };
     const int budgetFps[] = { 60, 30 };
     assert(PJD_ARRAY_SIZE(budgets) == PJD_ARRAY_SIZE(budgetFps));
     for (int i = 0; i < PJD_ARRAY_SIZE(budgets); ++i)

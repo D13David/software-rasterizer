@@ -21,6 +21,7 @@ DECLARE_INTERFACE(void ProfilerDrawStats(CommandList* commandList, int posX, int
 DECLARE_INTERFACE(size_t ProfileRegisterNode(const char* name));
 DECLARE_INTERFACE(void ProfileStackPushId(size_t id));
 DECLARE_INTERFACE(void ProfileStackPop());
+DECLARE_INTERFACE(void ProfilerGetNodeName());
 
 #if PJD_PROFILING_ENABLED
 #define PROFILE_AUTO(name) \

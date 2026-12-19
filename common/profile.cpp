@@ -4,10 +4,10 @@
 #include "common/common.h"
 #include "renderer/raster.h"
 #include "renderer/raster2d.h"
+#include "renderer/debughud.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
-#include <float.h>
 
 #define MAX_NODES 128
 #define MAX_STACK 64
@@ -25,9 +25,21 @@ struct ProfileNode
 
     // Lifetime stats
     double  Sum;
-    double  Min;
-    double  Max;
     int     Count;
+};
+
+struct ProfileSummary
+{
+    double  SumMs;
+    double  PeakMs;
+    int     Calls;
+};
+
+struct ProfileDisplay
+{
+    float   AvgMs;
+    float   PeakMs;
+    float   Calls;
 };
 
 struct ProfileStack
@@ -41,9 +53,14 @@ struct ProfilingContext
     SRWLOCK             Lock;
     ProfileNode         Nodes[MAX_NODES];
     size_t              NumNodes;
-    ProfileNode         LastFrame[MAX_NODES];
-    int                 NumLastFrame;
     LARGE_INTEGER       TimerFreq;
+
+    ProfileSummary      Summary[MAX_NODES];
+    int                 SummaryFrames;
+    double              SummaryStartMs;
+    ProfileDisplay      Display[MAX_NODES];
+    size_t              NumDisplay;
+    float               ScaleMs;
 };
 
 static ProfilingContext Context;
@@ -56,20 +73,17 @@ static PJD_INLINE double GetTimeMilliseconds()
     return (double)t.QuadPart / Context.TimerFreq.QuadPart * 1000.0;
 }
 
-static void ResetNode(ProfileNode* node)
-{
-    node->Sum = 0.0;
-    node->Min = DBL_MAX;
-    node->Max = 0.0;
-    node->Count = 0;
-}
-
 void ProfilerInitialize()
 {
     InitializeSRWLock(&Context.Lock);
     QueryPerformanceFrequency(&Context.TimerFreq);
     Context.NumNodes = 0;
-    Context.NumLastFrame = 0;
+
+    memset(Context.Summary, 0, sizeof(Context.Summary));
+    Context.SummaryFrames = 0;
+    Context.SummaryStartMs = GetTimeMilliseconds();
+    Context.NumDisplay = 0;
+    Context.ScaleMs = HUD_BUDGET_30_MS;
 }
 
 size_t ProfileRegisterNode(const char* name)
@@ -89,8 +103,8 @@ size_t ProfileRegisterNode(const char* name)
 
         size_t id = Context.NumNodes;
         strncpy_s(Context.Nodes[id].Name, name, NAME_LENGTH);
-        ResetNode(&Context.Nodes[id]);
-
+        Context.Nodes[id].Sum = 0.0f;
+        Context.Nodes[id].Count = 0;
         Context.NumNodes++;
     }
 
@@ -117,57 +131,110 @@ void ProfileStackPop()
 
     node->Count++;
     node->Sum += duration;
-    if (duration < node->Min) node->Min = duration;
-    if (duration > node->Max) node->Max = duration;
     ReleaseSRWLockExclusive(&Context.Lock);
+}
+
+const char* ProfilerGetNodeName(size_t id)
+{
+    return Context.Nodes[id].Name;
+}
+
+static void RefreshDisplay(size_t numNodes, double nowMs)
+{
+    float maxPeakMs = 0.0f;
+    for (size_t i = 0; i < numNodes; ++i)
+    {
+        ProfileSummary* summary = &Context.Summary[i];
+        ProfileDisplay* display = &Context.Display[i];
+        display->AvgMs = (float)(summary->SumMs / Context.SummaryFrames);
+        display->PeakMs = summary->PeakMs;
+        display->Calls = (float)summary->Calls / Context.SummaryFrames;
+        *summary = {};
+    }
+
+    Context.NumDisplay = numNodes;
+    Context.SummaryFrames = 0;
+    Context.SummaryStartMs = nowMs;
+    Context.ScaleMs = HudTimeScale(maxPeakMs);
 }
 
 void ProfilerReset()
 {
     AcquireSRWLockExclusive(&Context.Lock);
-    memcpy(Context.LastFrame, Context.Nodes, Context.NumNodes * sizeof(ProfileNode));
-    Context.NumLastFrame = Context.NumNodes;
-    for (size_t i = 0; i < Context.NumNodes; i++)
+    const size_t numNodes = Context.NumNodes;
+    for (size_t i = 0; i < numNodes; i++)
     {
-        Context.Nodes[i].Sum = 0.0;
-        Context.Nodes[i].Count = 0;
+        ProfileNode* node = &Context.Nodes[i];
+        ProfileSummary* summary = &Context.Summary[i];
+        summary->SumMs += node->Sum;
+        summary->PeakMs += max(summary->PeakMs, node->Sum);
+        summary->Calls += node->Count;
+        node->Sum = 0.0;
+        node->Count = 0;
     }
     ReleaseSRWLockExclusive(&Context.Lock);
+
+    Context.SummaryFrames++;
+    const double nowMs = GetTimeMilliseconds();
+    if (nowMs - Context.SummaryStartMs >= HUD_REFRESH_SECONDS * 1000.0) {
+        RefreshDisplay(numNodes, nowMs);
+    }
 }
 
+static rgba8 NodeTimeColor(float ms)
+{
+    if (ms > HUD_BUDGET_30_MS) return HUD_COLOR_BAD;
+    if (ms > HUD_BUDGET_60_MS) return HUD_COLOR_WARN;
+    return HUD_COLOR_GOOD;
+}
 
 void ProfilerDrawStats(CommandList* commandList, int posX, int posY, int width)
 {
-    const float maxFrameBudgetMs = 1000.0f / 30.0f;
-    int offsetY = posY - 16;
+    const int barHeight = 4;
+    const int rowHeight = HUD_LINE_HEIGHT + barHeight + 4;
+    const rgba8 barColor = COLOR(0.40f, 0.55f, 0.85f);
 
-    for (size_t i = 0; i < Context.NumNodes; i++)
+    int numRows = 0;
+    for (size_t i = 0; i < Context.NumDisplay; ++i) {
+        numRows += Context.Display[i].Calls > 0.0f;
+    }
+
+    const int contentHeight = numRows > 0 ? HUD_LINE_HEIGHT + numRows * rowHeight : HUD_LINE_HEIGHT;
+    int offsetY = HudPanel(commandList, posX, posY, width, HudPanelHeight(contentHeight), Format("PROFILER (bar = %.0f ms)", Context.ScaleMs));
+    const int textX = posX + HUD_PADDING;
+    const int barW = width - 2 * HUD_PADDING;
+    const int rightX = textX + barW;
+
+    if (numRows == 0)
     {
-        const ProfileNode* node = &Context.LastFrame[i];
-        if (node->Count == 0) {
+        CmdWriteString(commandList, "measuring...", textX, offsetY, HUD_COLOR_LABEL);
+        return;
+    }
+
+    const char* numbersFormat = "%7.2f %8.2f %5.1f";
+    const int numbersChars = 7 + 1 + 8 + 1 + 5;
+    const int nameChars = barW / 8 - numbersChars - 1;
+
+    CmdWriteString(commandList, Format("%7s %8s %5s", "ms", "peak", "calls"), rightX - numbersChars * 8, offsetY, HUD_COLOR_TEXT);
+    offsetY += HUD_LINE_HEIGHT;
+
+    for (size_t i = 0; i < Context.NumDisplay; ++i)
+    {
+        const ProfileDisplay* display = &Context.Display[i];
+        if (display->Calls == 0) {
             continue;
         }
 
-        double avg = node->Sum / node->Count;
-        double total = node->Sum;
+        CmdWriteString(commandList, Format("%.*s", nameChars, ProfilerGetNodeName(i)), textX, offsetY, HUD_COLOR_TEXT);
+        CmdWriteString(commandList, Format(numbersFormat, display->AvgMs, display->PeakMs, display->Calls), rightX - numbersChars * 8, offsetY, NodeTimeColor(display->AvgMs));
 
-        int minX = posX + int((node->Min / maxFrameBudgetMs) * width);
-        int maxX = posX + int((node->Max / maxFrameBudgetMs) * width);
-        int avgX = posX + int((avg / maxFrameBudgetMs) * width);
-        int totalX = posX + int((total / maxFrameBudgetMs) * width);
+        const int barY = offsetY + HUD_LINE_HEIGHT;
+        HudBar(commandList, textX, barY, barW, barHeight, display->AvgMs / Context.ScaleMs, barColor);
 
-        offsetY += 16;
+        const int peakX = textX + (int)min(display->PeakMs / Context.ScaleMs * barW, (float)(barW - 1));
+        CmdDrawLine(commandList, peakX, barY - 1, peakX, barY + barHeight, HUD_COLOR_TEXT);
 
-        CmdWriteString(commandList, node->Name, posX, offsetY - 6);
-
-        offsetY += 8;
-
-        CmdDrawRectangle(commandList, posX, offsetY - 4, totalX - posX, 8, COLOR(0.75f, 0.75f, 0.75f), FillStyle::SLASH_FILL);
-        CmdDrawLine(commandList, minX, offsetY - 4, minX, offsetY + 4, COLOR(0, 1, 0));
-        CmdDrawLine(commandList, maxX, offsetY - 4, maxX, offsetY + 4, COLOR(1, 0, 0));
-        CmdDrawLine(commandList, avgX, offsetY - 4, avgX, offsetY + 4, COLOR(0, 0, 1));
-
-        CmdWriteString(commandList, Format("%.03fms (%.03fms)", total, avg), posX + width, offsetY - 4);
+        offsetY += rowHeight;
     }
 }
 #endif // #if PJD_PROFILING_ENABLED

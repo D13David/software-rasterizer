@@ -12,6 +12,18 @@ int HudPanel(CommandList* commandList, int x, int y, int width, int height, cons
     return y + HUD_PADDING + HUD_TITLE_HEIGHT;
 }
 
+float HudTimeScale(float maxMs)
+{
+    const float steps[] = { HUD_BUDGET_60_MS, HUD_BUDGET_30_MS, 2 * HUD_BUDGET_30_MS, 4 * HUD_BUDGET_30_MS, 8 * HUD_BUDGET_30_MS, 16 * HUD_BUDGET_30_MS };
+    for (float step : steps)
+    {
+        if (maxMs <= step) {
+            return step;
+        }
+    }
+    return max(maxMs, steps[PJD_ARRAY_SIZE(steps) - 1]);
+}
+
 void HudBar(CommandList* commandList, int x, int y, int width, int height, float fraction, rgba8 color)
 {
     if (fraction < 0.0f) fraction = 0.0f;

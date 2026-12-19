@@ -18,6 +18,13 @@
 #define HUD_COLOR_BAD        COLOR(1.00, 0.30, 0.25)
 #define HUD_COLOR_TRACK      COLOR(0.15, 0.15, 0.18)
 
+#define HUD_REFRESH_SECONDS 0.25
+
+#define HUD_BUDGET_60_MS (1000.0f / 60.0f)
+#define HUD_BUDGET_30_MS (1000.0f / 30.0f)
+
+float HudTimeScale(float maxMs);
+
 PJD_INLINE int HudPanelHeight(int contentHeight)
 {
     return HUD_TITLE_HEIGHT + contentHeight + 2 * HUD_PADDING;
