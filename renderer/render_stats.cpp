@@ -1,6 +1,7 @@
 #include "renderer/render_stats.h"
 #include "renderer/raster.h"
 #include "renderer/raster2d.h"
+#include "renderer/commandlist.h"
 
 #if PJD_USE_RENDER_STATS
 
@@ -20,20 +21,20 @@ void RenderStatsReset()
     Stats.QuadsShaded = 0;
 }
 
-void RenderStatsDraw(int posX, int posY)
+void RenderStatsDraw(CommandList* commandList, int posX, int posY)
 {
     int offsetY = posY;
 
-    WriteString(Format("Tris Culled: %d", Stats.TrianglesCulled.load()), posX, offsetY), offsetY += 10;
-    WriteString(Format("Tris Clipped: %d", Stats.TrianglesClipped.load()), posX, offsetY), offsetY += 10;
-    WriteString(Format("Zero Area Tris: %d", Stats.ZeroAreaTris.load()), posX, offsetY), offsetY += 10;
-    WriteString(Format("Tris Rendered: %d", Stats.TrianglesRendered.load()), posX, offsetY), offsetY += 10;
-    WriteString(Format("Tiles (Culled): %d", Stats.TilesCulled.load()), posX, offsetY), offsetY += 10;
-    WriteString(Format("Tiles (Hi-Z Culled): %d", Stats.TilesHiZCulled.load()), posX, offsetY), offsetY += 10;
-    WriteString(Format("Tiles (Full): %d", Stats.TilesFull.load()), posX, offsetY), offsetY += 10;
-    WriteString(Format("Tiles (Partial): %d", Stats.TilesPartial.load()), posX, offsetY), offsetY += 10;
-    WriteString(Format("Quads (Depth Rejected): %d", Stats.QuadsDepthRejected.load()), posX, offsetY), offsetY += 10;
-    WriteString(Format("Quads (Shaded): %d", Stats.QuadsShaded.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Tris Culled: %d", Stats.TrianglesCulled.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Tris Clipped: %d", Stats.TrianglesClipped.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Zero Area Tris: %d", Stats.ZeroAreaTris.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Tris Rendered: %d", Stats.TrianglesRendered.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Tiles (Culled): %d", Stats.TilesCulled.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Tiles (Hi-Z Culled): %d", Stats.TilesHiZCulled.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Tiles (Full): %d", Stats.TilesFull.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Tiles (Partial): %d", Stats.TilesPartial.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Quads (Depth Rejected): %d", Stats.QuadsDepthRejected.load()), posX, offsetY), offsetY += 10;
+    CmdWriteString(commandList, Format("Quads (Shaded): %d", Stats.QuadsShaded.load()), posX, offsetY), offsetY += 10;
 }
 
 #endif // PJD_USE_RENDER_STATS

@@ -2,7 +2,7 @@
 #include "common/profile.h"
 #include "common/thread_pool.h"
 #include "common/parallel_for.h"
-#include "renderer/raster2d.h"
+#include "renderer/raster2d_internal.h"
 #include "renderer/raster_internal.h"
 #include "renderer/export_buffer.h"
 #include "renderer/render_stats.h"
