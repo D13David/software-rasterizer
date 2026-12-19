@@ -6,7 +6,7 @@
 #include "renderer/resources_internal.h"
 #include "renderer/texture_loader.h"
 #include "renderer/export_buffer.h"
-#include "renderer/raster2d.h"
+#include "renderer/raster2d_internal.h"
 #include "renderer/commandlist_internal.h"
 
 #include <float.h>
@@ -36,6 +36,7 @@ static bool         FlushInProgress;
 
 static const Pipeline* ExecPipeline;
 static TextureView  ExecTexture;
+static Target2D     Exec2DTarget;
 static bool         IsExecuting;
 
 // immediate api, kept during portin stage
@@ -300,9 +301,9 @@ static void RunDrawTrianglesWireframe(const ExportSpan* spans, int numSpans, rgb
             const int16_t* X = triangle->Setup.X;
             const int16_t* Y = triangle->Setup.Y;
 
-            DrawLine(X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, color, 1);
-            DrawLine(X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, color, 1);
-            DrawLine(X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, color, 1);
+            Raster2DLine(Target2D::COLOR_BUFFER, X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, color, 1);
+            Raster2DLine(Target2D::COLOR_BUFFER, X[1] >> SUBPIXEL_BITS, Y[1] >> SUBPIXEL_BITS, X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, color, 1);
+            Raster2DLine(Target2D::COLOR_BUFFER, X[2] >> SUBPIXEL_BITS, Y[2] >> SUBPIXEL_BITS, X[0] >> SUBPIXEL_BITS, Y[0] >> SUBPIXEL_BITS, color, 1);
         }
     }
 }
@@ -351,11 +352,8 @@ static void DrawExportedSpans()
 
     BinAndRasterize(true, Batch.Spans, numSpans);
 
-    if (PendingWireframe)
-    {
-        RasterSet2dTarget(false);
+    if (PendingWireframe) {
         RunDrawTrianglesWireframe(Batch.Spans, numSpans, COLOR(0.7, 0.7, 0.7));
-        RasterSet2dTarget(true);
     }
 
     Batch.NumSpans.store(0, std::memory_order_relaxed);
@@ -607,6 +605,31 @@ static void ExecuteResolveFrameBuffer()
     ExportBufferReset(ExportBuffer, true);
 }
 
+static Target2D Begin2D()
+{
+    if (Exec2DTarget == Target2D::COLOR_BUFFER) {
+        FlushPendingDraws(true);
+    }
+    return Exec2DTarget;
+}
+
+static void ExecuteShape2D(CmdType type, const CmdDataDrawShape2D* cmd)
+{
+    const Target2D target = Begin2D();
+    switch (type)
+    {
+    case CmdType::DRAWRECTANGLE:
+        Raster2DRectangle(target, cmd->X, cmd->Y, cmd->W, cmd->H, cmd->Color, cmd->Style);
+        break;
+    case CmdType::DRAWCIRCLE:
+        Raster2DCircle(target, cmd->X, cmd->Y, cmd->W, cmd->Color, cmd->Style);
+        break;
+    case CmdType::DRAWELLIPSE:
+        Raster2DEllipse(target, cmd->X, cmd->Y, cmd->W, cmd->H, cmd->Color, cmd->Style);
+        break;
+    }
+}
+
 void ExecuteCommandList(const CommandList* list)
 {
     assert(!IsExecuting && "command list can't be submitted while on runs");
@@ -617,6 +640,7 @@ void ExecuteCommandList(const CommandList* list)
 
     ExecPipeline = NULL;
     TextureResolve(TextureGetCheckerboard(), &ExecTexture);
+    Exec2DTarget = Target2D::SCREEN;
 
     const uint8_t* ptr = list->Base;
     const uint8_t* end = list->Base + list->Offset;
@@ -643,6 +667,26 @@ void ExecuteCommandList(const CommandList* list)
         case CmdType::RESOLVE:
             ExecuteResolveFrameBuffer();
             break;
+        case CmdType::SET2DTARGET:
+            Exec2DTarget = ((const CmdDataSet2DTarget*)ptr)->Target;
+            break;
+        case CmdType::DRAWLINE:
+        {
+            auto* cmd = (const CmdDataDrawLine*)ptr;
+            Raster2DLine(Begin2D(), cmd->X0, cmd->Y0, cmd->X1, cmd->Y1, cmd->Color, cmd->Thickness, cmd->Style);
+            break;
+        }
+        case CmdType::DRAWRECTANGLE:
+        case CmdType::DRAWCIRCLE:
+        case CmdType::DRAWELLIPSE:
+            ExecuteShape2D(header->Type, (const CmdDataDrawShape2D*)ptr);
+            break;
+        case CmdType::WRITESTRING:
+        {
+            auto* cmd = (const CmdDataWriteString*)ptr;
+            Raster2DString(Begin2D(), cmd->Text(), cmd->Length, cmd->X, cmd->Y, cmd->Color);
+            break;
+        }
         default:
             assert(false && "unknown command\n");
             break;

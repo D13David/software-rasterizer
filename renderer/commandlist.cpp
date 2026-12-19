@@ -2,13 +2,13 @@
 #include "renderer/resources_internal.h"
 #include "renderer/texture_loader.h"
 
-static void CommandListReference(CommandList* list, Lifetime lifetime)
+static void CommandListReference(CommandList* commandList, Lifetime lifetime)
 {
     const uint32_t bit = 1u << (int)lifetime;
-    if ((list->ReferencedLifetimes & bit) == 0)
+    if ((commandList->ReferencedLifetimes & bit) == 0)
     {
-        list->ReferencedLifetimes |= bit;
-        list->ReleaseCounts[(int)lifetime] = ResourcesGetReleaseCount(lifetime);
+        commandList->ReferencedLifetimes |= bit;
+        commandList->ReleaseCounts[(int)lifetime] = ResourcesGetReleaseCount(lifetime);
     }
 }
 
@@ -17,105 +17,105 @@ CommandList* CommandListCreate(Lifetime lifetime, size_t capacity)
     Arena* allocator = ResourcesGetMemory(lifetime);
     size_t mark = ArenaMark(allocator);
 
-    CommandList* list = ArenaPushArray<CommandList>(allocator, 1);
+    CommandList* commandList = ArenaPushArray<CommandList>(allocator, 1);
     void* memory = ArenaPush(allocator, capacity, DEFAULT_ALIGNMENT);
-    if (list == NULL || memory == NULL)
+    if (commandList == NULL || memory == NULL)
     {
         ArenaPopTo(allocator, mark);
         return NULL;
     }
 
-    CommandListInitialize(list, memory, capacity);
-    return list;
+    CommandListInitialize(commandList, memory, capacity);
+    return commandList;
 }
 
-void CommandListReset(CommandList* list)
+void CommandListReset(CommandList* commandList)
 {
-    list->Offset = 0;
-    list->NumCommands = 0;
-    list->Overflowed = false;
-    list->ReferencedLifetimes = 0;
+    commandList->Offset = 0;
+    commandList->NumCommands = 0;
+    commandList->Overflowed = false;
+    commandList->ReferencedLifetimes = 0;
 }
 
-bool CommandListIsValid(const CommandList* list)
+bool CommandListIsValid(const CommandList* commandList)
 {
-    return !list->Overflowed;
+    return !commandList->Overflowed;
 }
 
-void CommandListSubmit(const CommandList* list)
+void CommandListSubmit(const CommandList* commandList)
 {
-    assert(list != NULL);
+    assert(commandList != NULL);
 
-    if (list->Overflowed)
+    if (commandList->Overflowed)
     {
-        Trace("command list overflowed (%zu bytes), cannot be submitted\n", list->Capacity);
+        Trace("command commandList overflowed (%zu bytes), cannot be submitted\n", commandList->Capacity);
         return;
     }
 
-    if (list->NumCommands == 0) {
+    if (commandList->NumCommands == 0) {
         return;
     }
 
     for (int i = 0; i < (int)Lifetime::COUNT; ++i)
     {
-        if ((list->ReferencedLifetimes & (1u << i)) != 0 && list->ReleaseCounts[i] != ResourcesGetReleaseCount((Lifetime)i))
+        if ((commandList->ReferencedLifetimes & (1u << i)) != 0 && commandList->ReleaseCounts[i] != ResourcesGetReleaseCount((Lifetime)i))
         {
-            assert(false && "command list references a released resource lifetime");
-            Trace("command list outlived a resource release, cannot be submitted\n");
+            assert(false && "command commandList references a released resource lifetime");
+            Trace("command commandList outlived a resource release, cannot be submitted\n");
             return;
         }
     }
 
-    ExecuteCommandList(list);
+    ExecuteCommandList(commandList);
 }
 
-void* CommandListAllocate(CommandList* list, CmdType type, size_t size)
+void* CommandListAllocate(CommandList* commandList, CmdType type, size_t size)
 {
-    if (list->Overflowed || size > CommandListRemaining(list))
+    if (commandList->Overflowed || size > CommandListRemaining(commandList))
     {
-        list->Overflowed = true;
+        commandList->Overflowed = true;
         return NULL;
     }
 
-    CmdDataHeader* header = (CmdDataHeader*)(list->Base + list->Offset);
+    CmdDataHeader* header = (CmdDataHeader*)(commandList->Base + commandList->Offset);
     header->Type = type;
     header->Pad = 0;
     header->Size = (uint16_t)size;
 
-    list->Offset += size;
-    list->NumCommands += 1;
+    commandList->Offset += size;
+    commandList->NumCommands += 1;
 
     return header;
 }
 
-void CommandListInitialize(CommandList* list, void* memory, size_t capacity)
+void CommandListInitialize(CommandList* commandList, void* memory, size_t capacity)
 {
     assert(((uintptr_t)memory % DEFAULT_ALIGNMENT) == 0);
-    memset(list, 0, sizeof(CommandList));
-    list->Base = (uint8_t*)memory;
-    list->Capacity = capacity;
+    memset(commandList, 0, sizeof(CommandList));
+    commandList->Base = (uint8_t*)memory;
+    commandList->Capacity = capacity;
 }
 
-void CmdClear(CommandList* list, rgba8 color)
+void CmdClear(CommandList* commandList, rgba8 color)
 {
-    if (auto* cmd = CommandListRecord<CmdDataClear>(list))
+    if (auto* cmd = CommandListRecord<CmdDataClear>(commandList))
     {
         cmd->Color = color;
     }
 }
-void CmdSetPipeline(CommandList* list, PipelineHandle pipeline)
+void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline)
 {
     Lifetime lifetime;
     const Pipeline* pso = PipelineResolve(pipeline, &lifetime);
-    if (auto* cmd = CommandListRecord<CmdDataSetPipeline>(list))
+    if (auto* cmd = CommandListRecord<CmdDataSetPipeline>(commandList))
     {
         cmd->Pipeline = pso;
         if (pso != NULL) {
-            CommandListReference(list, lifetime);
+            CommandListReference(commandList, lifetime);
         }
     }
 }
-void CmdSetTexture(CommandList* list, TextureHandle texture)
+void CmdSetTexture(CommandList* commandList, TextureHandle texture)
 {
     TextureView view;
     Lifetime lifetime;
@@ -123,17 +123,17 @@ void CmdSetTexture(CommandList* list, TextureHandle texture)
         TextureResolve(TextureGetCheckerboard(), &view, &lifetime);
     }
     
-    if (auto* cmd = CommandListRecord<CmdDataSetTexture>(list))
+    if (auto* cmd = CommandListRecord<CmdDataSetTexture>(commandList))
     {
         cmd->View = view;
-        CommandListReference(list, lifetime);
+        CommandListReference(commandList, lifetime);
     }
 }
-void CmdResolve(CommandList* list)
+void CmdResolve(CommandList* commandList)
 {
-    CommandListRecord<CmdDataResolve>(list);
+    CommandListRecord<CmdDataResolve>(commandList);
 }
-void CmdDrawTriangleList(CommandList* list, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel)
+void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel)
 {
     BufferView vertexBufferView, indexBufferView;
     if (numPrimivives <= 0 || !BufferResolve(vertices, &vertexBufferView) || !BufferResolve(indices, &indexBufferView)) {
@@ -142,14 +142,84 @@ void CmdDrawTriangleList(CommandList* list, BufferHandle vertices, BufferHandle 
 
     assert((size_t)numPrimivives * 3 * sizeof(uint32_t) <= indexBufferView.Size);
 
-    if (auto* cmd = CommandListRecord<CmdDataDrawTriangleList>(list))
+    if (auto* cmd = CommandListRecord<CmdDataDrawTriangleList>(commandList))
     {
         cmd->NumPrimitives = numPrimivives;
         cmd->Parallel = parallel;
         cmd->Vertices = vertexBufferView.Data;
         cmd->Indices = (const uint32_t*)indexBufferView.Data;
         Matrix4Copy(transform, cmd->Transform);
-        CommandListReference(list, vertexBufferView.Lifetime);
-        CommandListReference(list, indexBufferView.Lifetime);
+        CommandListReference(commandList, vertexBufferView.Lifetime);
+        CommandListReference(commandList, indexBufferView.Lifetime);
+    }
+}
+
+void CmdSet2DTarget(CommandList* commandList, Target2D target)
+{
+    if (auto* cmd = CommandListRecord<CmdDataSet2DTarget>(commandList)) {
+        cmd->Target = target;
+    }
+}
+
+void CmdDrawLine(CommandList* commandList, int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness /*= 1*/, LineStyle style /*= LineStyle::SOLID_LINE*/)
+{
+    if (auto* cmd = CommandListRecord<CmdDataDrawLine>(commandList)) {
+        cmd->X0 = x0;
+        cmd->Y0 = y0;
+        cmd->X1 = x1;
+        cmd->Y1 = y1;
+        cmd->Color = color;
+        cmd->Thickness = thickness;
+        cmd->Style = style;
+    }
+}
+
+static void Record2DShape(CommandList* commandList, CmdType type, int x, int y, int w, int h, rgba8 color, FillStyle style)
+{
+    static_assert(sizeof(CmdDataDrawShape2D) % DEFAULT_ALIGNMENT == 0, "bad command size");
+
+    if (auto* cmd = (CmdDataDrawShape2D*)CommandListAllocate(commandList, type, sizeof(CmdDataDrawShape2D)))
+    {
+        cmd->X = x;
+        cmd->Y = y;
+        cmd->W = w;
+        cmd->H = h;
+        cmd->Color = color;
+        cmd->Style = style;
+    }
+}
+
+void CmdDrawRectangle(CommandList* commandList, int x, int y, int w, int h, rgba8 color, FillStyle style /*= FillStyle::SOLID_FILL*/)
+{
+    Record2DShape(commandList, CmdType::DRAWRECTANGLE, x, y, w, h, color, style);
+}
+
+void CmdDrawCircle(CommandList* commandList, int cx, int cy, int radius, uint32_t color, FillStyle style /*= FillStyle::SOLID_FILL*/)
+{
+    Record2DShape(commandList, CmdType::DRAWCIRCLE, cx, cy, radius, -1, color, style);
+}
+
+void CmdDrawEllipse(CommandList* commandList, int cx, int cy, int rx, int ry, uint32_t color, FillStyle style /*= FillStyle::SOLID_FILL*/)
+{
+    Record2DShape(commandList, CmdType::DRAWELLIPSE, cx, cy, rx, ry, color, style);
+}
+
+void CmdWriteString(CommandList* commandList, const char* text, int posX, int posY, uint32_t color /*= COLOR(1, 1, 1)*/)
+{
+    static_assert(sizeof(CmdDataWriteString) + MAX_2D_TEXT_LENGTH + DEFAULT_ALIGNMENT <= UINT16_MAX, "text too long for a command");
+
+    const size_t length = text != NULL ? strnlen(text, MAX_2D_TEXT_LENGTH) : 0;
+    if (length == 0) {
+        return;
+    }
+
+    const size_t size = (sizeof(CmdDataWriteString) + length + DEFAULT_ALIGNMENT - 1) & ~(size_t)(DEFAULT_ALIGNMENT - 1);
+    if (auto* cmd = (CmdDataWriteString*)CommandListAllocate(commandList, CmdType::WRITESTRING, size))
+    {
+        cmd->X = posX;
+        cmd->Y = posY;
+        cmd->Color = color;
+        cmd->Length = (uint16_t)length;
+        memcpy(cmd + 1, text, length);
     }
 }

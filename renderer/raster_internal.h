@@ -375,8 +375,6 @@ static PJD_INLINE int EvalEdge(const int edge[3], int x, int y)
 
 void WriteFramebufferDirect(int offset, rgba8 color);
 
-void RasterSet2dTarget(bool direct);
-
 rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel);
 
 void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int firstChunk RENDER_STATS_ONLY_ARG(VertexTransformStats* stats));

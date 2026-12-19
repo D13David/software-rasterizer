@@ -920,7 +920,7 @@ static void UpdateAnimatedTextures()
     }
 }
 
-static void DrawAABB(vec3 min, vec3 max)
+static void DrawAABB(CommandList* commandList, vec3 min, vec3 max)
 {
     vec3 c[8] = {
         {min[0],min[1],min[2]}, {max[0],min[1],min[2]},
@@ -964,13 +964,14 @@ static void DrawAABB(vec3 min, vec3 max)
         if (!valid[a] || !valid[b])
             continue;
 
-        DrawLine(p[e[i][0]][0], p[e[i][0]][1],
+        CmdDrawLine(commandList,
+                 p[e[i][0]][0], p[e[i][0]][1],
                  p[e[i][1]][0], p[e[i][1]][1],
                  0xffffffff);
     }
 }
 
-static void DrawPlane(vec3 v0, vec3 v1, vec3 v2, vec3 v3)
+static void DrawPlane(CommandList* commandList, vec3 v0, vec3 v1, vec3 v2, vec3 v3)
 {
     vec3 corners[4];
     vec2 p[4];
@@ -1010,7 +1011,7 @@ static void DrawPlane(vec3 v0, vec3 v1, vec3 v2, vec3 v3)
         if (!valid[a] || !valid[b])
             continue;
 
-        DrawLine(
+        CmdDrawLine(commandList,
             p[a][0], p[a][1],
             p[b][0], p[b][1],
             0xffffffff
@@ -1221,9 +1222,9 @@ void SceneRenderFrame(CommandList* commandList)
     RenderScene(commandList);
 }
 
-void SceneRenderOverlay2D()
+void SceneRenderOverlay2D(CommandList* commandList)
 {
-    //WriteString(Format("Current Room=%d", CurrentRoom), 0, 700);
+    CmdWriteString(commandList, Format("Current Room=%d", CurrentRoom), 0, 700);
 }
 
 #endif

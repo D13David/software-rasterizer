@@ -4,6 +4,7 @@
 #include "renderer/commandlist.h"
 #include "renderer/raster.h"
 #include "renderer/raster_internal.h"
+#include "renderer/raster2d.h"
 
 #define DEFAULT_ALIGNMENT 16
 
@@ -13,7 +14,13 @@ enum class CmdType : uint8_t
     SETPIPELINE,
     SETTEXTURE,
     DRAWTRIANGLELIST,
-    RESOLVE
+    RESOLVE,
+    SET2DTARGET,
+    DRAWLINE,
+    DRAWRECTANGLE,
+    DRAWCIRCLE,
+    DRAWELLIPSE,
+    WRITESTRING
 };
 
 typedef struct CmdDataHeader
@@ -52,6 +59,32 @@ PJD_BEGIN_COMMAND(DrawTriangleList, DRAWTRIANGLELIST)
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(Resolve, RESOLVE)
+PJD_END_COMMAND()
+
+PJD_BEGIN_COMMAND(Set2DTarget, SET2DTARGET)
+    Target2D Target;
+PJD_END_COMMAND()
+
+PJD_BEGIN_COMMAND(DrawLine, DRAWLINE)
+    int X0, Y0, X1, Y1;
+    rgba8 Color;
+    uint8_t Thickness;
+    LineStyle Style;
+PJD_END_COMMAND()
+
+struct PJD_ALIGN(DEFAULT_ALIGNMENT) CmdDataDrawShape2D
+{
+    CmdDataHeader header;
+    int X, Y, W, H;
+    rgba8 Color;
+    FillStyle Style;
+};
+
+PJD_BEGIN_COMMAND(WriteString, WRITESTRING)
+    int X, Y;
+    rgba8 Color;
+    uint16_t Length;
+    const char* Text() const { return (const char*)(this + 1); }
 PJD_END_COMMAND()
 
 struct CommandList

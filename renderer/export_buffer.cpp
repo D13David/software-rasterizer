@@ -2,7 +2,7 @@
 #include "common/common.h"
 #include "common/arena_alloc.h"
 #include "renderer/raster.h"
-#include "renderer/raster2d.h"
+#include "renderer/raster2d_internal.h"
 
 #include <assert.h>
 #include <atomic>
@@ -163,7 +163,7 @@ void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int w
 {
     if (!buffer) return;
 
-    RasterMode2D(true);
+    const Target2D target = Target2D::SCREEN;
 
     // --- Stats Overlay ---
     size_t reserved = buffer->ReservedOffset.load(std::memory_order_acquire);
@@ -187,27 +187,27 @@ void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int w
     size_t unusedRegions = maxRanges - nextIndex;
 
     int line = 0;
-    WriteString(Format("Buffer Capacity: %.2f MB", buffer->Capacity / 1024.0f / 1024.0f), x, y + line * 16); line++;
-    WriteString(Format("Reserved: %.2f MB (%.1f%%)", reserved / 1024.0f / 1024.0f, (float)reserved / buffer->Capacity * 100.0f), x, y + line * 16); line++;
-    WriteString(Format("Published: %.2f MB (%.1f%%)", published / 1024.0f / 1024.0f, (float)published / buffer->Capacity * 100.0f), x, y + line * 16); line++;
-    WriteString(Format("Regions: %zu/%zu (Published: %zu, Reserved: %zu, Unused: %zu)", nextIndex, maxRanges, publishedRegions, reservedRegions, unusedRegions), x, y + line * 16); line++;
+    Raster2DText(target, Format("Buffer Capacity: %.2f MB", buffer->Capacity / 1024.0f / 1024.0f), x, y + line * 16); line++;
+    Raster2DText(target, Format("Reserved: %.2f MB (%.1f%%)", reserved / 1024.0f / 1024.0f, (float)reserved / buffer->Capacity * 100.0f), x, y + line * 16); line++;
+    Raster2DText(target, Format("Published: %.2f MB (%.1f%%)", published / 1024.0f / 1024.0f, (float)published / buffer->Capacity * 100.0f), x, y + line * 16); line++;
+    Raster2DText(target, Format("Regions: %zu/%zu (Published: %zu, Reserved: %zu, Unused: %zu)", nextIndex, maxRanges, publishedRegions, reservedRegions, unusedRegions), x, y + line * 16); line++;
 
     if (nextIndex > 0)
     {
         float avgSize = (float)reserved / nextIndex;
-        WriteString(Format("Average Range Size: %.1f bytes", avgSize), x, y + line * 16); line++;
+        Raster2DText(target, Format("Average Range Size: %.1f bytes", avgSize), x, y + line * 16); line++;
     }
 
     // --- Memory Usage Bar ---
     int barHeight = 16;
     int barY = y + line * 16 + 4;
-    DrawRectangle(x, barY, width, barHeight, COLOR(0.1f, 0.1f, 0.1f), FillStyle::SOLID_FILL);
+    Raster2DRectangle(target, x, barY, width, barHeight, COLOR(0.1f, 0.1f, 0.1f), FillStyle::SOLID_FILL);
 
     int reservedW = (int)((float)reserved / buffer->Capacity * width);
     int publishedW = (int)((float)published / buffer->Capacity * width);
 
-    DrawRectangle(x, barY, reservedW, barHeight, COLOR(1.0f, 1.0f, 0.0f), FillStyle::SOLID_FILL);
-    DrawRectangle(x, barY, publishedW, barHeight, COLOR(0.0f, 1.0f, 0.0f), FillStyle::SOLID_FILL);
+    Raster2DRectangle(target, x, barY, reservedW, barHeight, COLOR(1.0f, 1.0f, 0.0f), FillStyle::SOLID_FILL);
+    Raster2DRectangle(target, x, barY, publishedW, barHeight, COLOR(0.0f, 1.0f, 0.0f), FillStyle::SOLID_FILL);
 
     // --- Compressed Region Queue ---
     int regionBarY = barY + barHeight + 8;
@@ -237,19 +237,19 @@ void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int w
         if (pub)
         {
             int h = (int)((float)pub / regionsPerBucket * regionBarH);
-            DrawLine(x + (int)b, y0, x + (int)b, y0 + h, COLOR(0.0f, 1.0f, 0.0f));
+            Raster2DLine(target, x + (int)b, y0, x + (int)b, y0 + h, COLOR(0.0f, 1.0f, 0.0f));
             y0 += h;
         }
         if (res)
         {
             int h = (int)((float)res / regionsPerBucket * regionBarH);
-            DrawLine(x + (int)b, y0, x + (int)b, y0 + h, COLOR(1.0f, 1.0f, 0.0f));
+            Raster2DLine(target, x + (int)b, y0, x + (int)b, y0 + h, COLOR(1.0f, 1.0f, 0.0f));
             y0 += h;
         }
         if (unused)
         {
             int h = regionBarH - (y0 - regionBarY);
-            if (h > 0) DrawLine(x + (int)b, y0, x + (int)b, y0 + h, COLOR(0.25f, 0.25f, 0.25f));
+            if (h > 0) Raster2DLine(target, x + (int)b, y0, x + (int)b, y0 + h, COLOR(0.25f, 0.25f, 0.25f));
         }
     }
 }

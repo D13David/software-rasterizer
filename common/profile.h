@@ -13,9 +13,11 @@
 #define DECLARE_INTERFACE(function) static PJD_INLINE function {}
 #endif
 
+struct CommandList;
+
 DECLARE_INTERFACE(void ProfilerInitialize());
 DECLARE_INTERFACE(void ProfilerReset());
-DECLARE_INTERFACE(void ProfilerDrawStats(int posX, int posY, int width));
+DECLARE_INTERFACE(void ProfilerDrawStats(CommandList* commandList, int posX, int posY, int width));
 DECLARE_INTERFACE(size_t ProfileRegisterNode(const char* name));
 DECLARE_INTERFACE(void ProfileStackPushId(size_t id));
 DECLARE_INTERFACE(void ProfileStackPop());

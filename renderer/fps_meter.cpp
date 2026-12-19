@@ -45,7 +45,7 @@ void FpsMeterUpdate()
     }
 }
 
-void FpsMeterDraw(int x, int y, int width, int height)
+void FpsMeterDraw(CommandList* commandList, int x, int y, int width, int height)
 {
     int offsetY = y + height;
 
@@ -53,8 +53,8 @@ void FpsMeterDraw(int x, int y, int width, int height)
     for (int i = 0; i < 3; ++i)
     {
         int posY = markers[i] * height / FPS_MAX;
-        DrawLine(x, offsetY - posY, width, offsetY - posY, COLOR(1, 1, 1), 1, LineStyle::DOTTED_LINE);
-        WriteString(Format("%d", markers[i]), x + width + 8, offsetY - posY - 4);
+        CmdDrawLine(commandList, x, offsetY - posY, width, offsetY - posY, COLOR(1, 1, 1), 1, LineStyle::DOTTED_LINE);
+        CmdWriteString(commandList, Format("%d", markers[i]), x + width + 8, offsetY - posY - 4);
     }
 
     if (context.size < 2) {
@@ -82,7 +82,7 @@ void FpsMeterDraw(int x, int y, int width, int height)
         if (value0 > FPS_MAX) value0 = FPS_MAX;
         if (value1 > FPS_MAX) value1 = FPS_MAX;
 
-        DrawLine(
+        CmdDrawLine(commandList,
                     currentX, offsetY - (value0 * height) / FPS_MAX,
                     nextX,    offsetY - (value1 * height) / FPS_MAX,
                     value1 < 30 ? COLOR(1, 0, 0) : COLOR(0, 1, 0), 3

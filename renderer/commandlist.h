@@ -7,14 +7,14 @@
 typedef struct CommandList CommandList;
 
 CommandList* CommandListCreate(Lifetime lifetime, size_t capacity);
-void CommandListReset(CommandList* list);
-bool CommandListIsValid(const CommandList* list);
-void CommandListSubmit(const CommandList* list);
+void CommandListReset(CommandList* commandList);
+bool CommandListIsValid(const CommandList* commandList);
+void CommandListSubmit(const CommandList* commandList);
 
-void CmdClear(CommandList* list, rgba8 color);
-void CmdSetTexture(CommandList* list, TextureHandle texture);
-void CmdSetPipeline(CommandList* list, PipelineHandle pipeline);
-void CmdDrawTriangleList(CommandList* list, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel);
-void CmdResolve(CommandList* list);
+void CmdClear(CommandList* commandList, rgba8 color);
+void CmdSetTexture(CommandList* commandList, TextureHandle texture);
+void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline);
+void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel);
+void CmdResolve(CommandList* commandList);
 
 #endif // PJD_RENDERER_COMMANDLIST_H

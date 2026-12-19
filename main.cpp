@@ -26,7 +26,7 @@
 extern bool SceneInitialize();
 extern void SceneDestroy();
 extern void SceneRenderFrame(struct CommandList*);
-extern void SceneRenderOverlay2D();
+extern void SceneRenderOverlay2D(struct CommandList*);
 
 bool ShowPerformanceMetrics = true;
 float DeltaTime;
@@ -95,9 +95,10 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         });
 
     CommandList* cmdBuffer = CommandListCreate(Lifetime::PERSISTENT, PJD_FRAME_COMMAND_LIST_SIZE);
-    if (cmdBuffer == NULL)
+    CommandList* cmdOverlayBuffer = CommandListCreate(Lifetime::PERSISTENT, PJD_OVERLAY_COMMAND_LIST_SIZE);
+    if (cmdBuffer == NULL || cmdOverlayBuffer == NULL)
     {
-        MessageBoxA(NULL, "Failed to create the frame command list", "Error", MB_OK | MB_ICONERROR);
+        MessageBoxA(NULL, "Failed to create the frame command lists", "Error", MB_OK | MB_ICONERROR);
         return 0;
     }
 
@@ -137,20 +138,19 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
             CommandListSubmit(cmdBuffer);
         }
 
-        // draw directly to screen after resolve
-        RasterMode2D(true);
+        CommandListReset(cmdOverlayBuffer);
 
         {
             PROFILE_AUTO("Scene Overlay 2D");
-            SceneRenderOverlay2D();
+            SceneRenderOverlay2D(cmdOverlayBuffer);
         }
 
         if (ShowPerformanceMetrics)
         {
             FpsMeterUpdate();
-            FpsMeterDraw(0, PJD_FB_HEIGHT - 100 - FPS_METER_HEIGHT, FPS_METER_WIDTH, FPS_METER_HEIGHT);
+            FpsMeterDraw(cmdOverlayBuffer, 0, PJD_FB_HEIGHT - 100 - FPS_METER_HEIGHT, FPS_METER_WIDTH, FPS_METER_HEIGHT);
 #if PJD_USE_RENDER_STATS
-            RenderStatsDraw(PJD_FB_WIDTH - 300, 10);
+            RenderStatsDraw(cmdOverlayBuffer, PJD_FB_WIDTH - 300, 10);
 #endif // PJD_USE_RENDER_STATS
         }
 
@@ -160,7 +160,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
             const int height = 200;
             int top = (PJD_FB_HEIGHT - height) / 2;
             int left = (PJD_FB_WIDTH - width) / 2;
-            DrawRectangle(left, top, width, height, COLOR(0.4f, 0.4f, 0.4f), FillStyle::CLOSE_DOT_FILL);
+            CmdDrawRectangle(cmdOverlayBuffer, left, top, width, height, COLOR(0.4f, 0.4f, 0.4f), FillStyle::CLOSE_DOT_FILL);
 
             int offset = top + 5;
             for (int i = 0; Commands[i].Help; ++i)
@@ -168,13 +168,15 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
                 char keyCodeName[128];
                 UINT scanCode = MapVirtualKey(Commands[i].KeyCode, MAPVK_VK_TO_VSC);
                 LONG result = GetKeyNameTextA(scanCode << 16, keyCodeName, sizeof(keyCodeName));
-                WriteString(Format("%-5s - %s", keyCodeName, Commands[i].Help), left + 5, offset), offset += 10;
+                CmdWriteString(cmdOverlayBuffer, Format("%-5s - %s", keyCodeName, Commands[i].Help), left + 5, offset), offset += 10;
             }
         }
 
         if (ShowPerformanceMetrics) {
-            ProfilerDrawStats(10, 10, 300);
+            ProfilerDrawStats(cmdOverlayBuffer, 10, 10, 300);
         }
+
+        CommandListSubmit(cmdOverlayBuffer);
 
         if (!Thirteen::Render()) {
             break;

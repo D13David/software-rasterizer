@@ -122,7 +122,7 @@ void ProfilerReset()
 }
 
 
-void ProfilerDrawStats(int posX, int posY, int width)
+void ProfilerDrawStats(CommandList* commandList, int posX, int posY, int width)
 {
     const float maxFrameBudgetMs = 1000.0f / 30.0f;
     int offsetY = posY - 16;
@@ -144,16 +144,16 @@ void ProfilerDrawStats(int posX, int posY, int width)
 
         offsetY += 16;
 
-        WriteString(node->Name, posX, offsetY - 6);
+        CmdWriteString(commandList, node->Name, posX, offsetY - 6);
 
         offsetY += 8;
 
-        DrawRectangle(posX, offsetY - 4, totalX - posX, 8, COLOR(0.75f, 0.75f, 0.75f), FillStyle::SLASH_FILL);
-        DrawLine(minX, offsetY - 4, minX, offsetY + 4, COLOR(0, 1, 0));
-        DrawLine(maxX, offsetY - 4, maxX, offsetY + 4, COLOR(1, 0, 0));
-        DrawLine(avgX, offsetY - 4, avgX, offsetY + 4, COLOR(0, 0, 1));
+        CmdDrawRectangle(commandList, posX, offsetY - 4, totalX - posX, 8, COLOR(0.75f, 0.75f, 0.75f), FillStyle::SLASH_FILL);
+        CmdDrawLine(commandList, minX, offsetY - 4, minX, offsetY + 4, COLOR(0, 1, 0));
+        CmdDrawLine(commandList, maxX, offsetY - 4, maxX, offsetY + 4, COLOR(1, 0, 0));
+        CmdDrawLine(commandList, avgX, offsetY - 4, avgX, offsetY + 4, COLOR(0, 0, 1));
 
-        WriteString(Format("%.03fms (%.03fms)", total, avg), posX + width, offsetY - 4);
+        CmdWriteString(commandList, Format("%.03fms (%.03fms)", total, avg), posX + width, offsetY - 4);
     }
 }
 #endif // #if PJD_PROFILING_ENABLED

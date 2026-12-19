@@ -1,6 +1,6 @@
 #include "renderer/raster.h"
 #include "renderer/raster_internal.h"
-#include "renderer/raster2d.h"
+#include "renderer/raster2d_internal.h"
 
 static uint8_t FillPatterns[][8] =
 {
@@ -282,31 +282,25 @@ static const uint64_t RasterFont8x8[] = {
     0x0010000000000000ULL,
 };
 
-static void (*DrawFunc)(int x, int y, rgba8 color) = DrawPixelToScreen;
+typedef void (*PlotFunc)(int x, int y, rgba8 color);
 
-static void DrawPixelToScreenSafe(int x, int y, rgba8 color)
+static PlotFunc TargetPlotFunc(Target2D target)
+{
+    return target == Target2D::COLOR_BUFFER ? DrawPixel : DrawPixelToScreen;
+}
+
+static PJD_INLINE void PlotSafe(PlotFunc plot, int x, int y, rgba8 color)
 {
     if (x < 0 || x > PJD_FB_WIDTH - 1 || y < 0 || y > PJD_FB_HEIGHT - 1) {
         return;
     }
-    DrawFunc(x, y, color);
+    plot(x, y, color);
 }
 
-void RasterSet2dTarget(bool direct)
+void Raster2DLine(Target2D target, int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness /*= 1*/, LineStyle style /*= SOLID_LINE */)
 {
-    DrawFunc = direct ? DrawPixelToScreen : DrawPixel;
-}
+    const PlotFunc plot = TargetPlotFunc(target);
 
-void RasterMode2D(bool direct)
-{
-    if (!direct) {
-        FlushDraws();
-    }
-    RasterSet2dTarget(direct);
-}
-
-void DrawLine(int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness /*= 1*/, LineStyle style /*= SOLID_LINE */)
-{
     int dx = x1 - x0, dy = y1 - y0;
     int sx, sy;
 
@@ -330,7 +324,7 @@ void DrawLine(int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness /*=
             if ((mask >> (15 - maskIndex)) & 1)
             {
                 for (int offset = -range; offset <= range; ++offset) {
-                    DrawPixelToScreenSafe(x0, y0 + offset, color);
+                    PlotSafe(plot, x0, y0 + offset, color);
                 }
             }
 
@@ -354,7 +348,7 @@ void DrawLine(int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness /*=
             if ((mask >> (15 - maskIndex)) & 1)
             {
                 for (int offset = -range; offset <= range; ++offset) {
-                    DrawPixelToScreenSafe(x0 + offset, y0, color);
+                    PlotSafe(plot, x0 + offset, y0, color);
                 }
             }
 
@@ -373,59 +367,63 @@ void DrawLine(int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness /*=
     }
 }
 
-static void FillHorizontalLine(int x1, int x2, int y, uint32_t color, uint8_t style[8])
+static void FillHorizontalLine(PlotFunc plot, int x1, int x2, int y, uint32_t color, uint8_t style[8])
 {
     uint8_t mask = style[y & 7];
 
     for (int x = x1; x <= x2; x++)
     {
         if (mask & (1 << (7 - (x & 7)))) {
-            DrawPixelToScreenSafe(x, y, color);
+            PlotSafe(plot, x, y, color);
         }
     }
 }
 
-void DrawRectangle(int posX, int posY, int w, int h, rgba8 color, FillStyle style)
+void Raster2DRectangle(Target2D target, int posX, int posY, int w, int h, rgba8 color, FillStyle style)
 {
+    const PlotFunc plot = TargetPlotFunc(target);
+
     if (w <= 0 || h <= 0) return;
 
     for (int x = posX; x < posX + w; x++) 
     {
-        DrawPixelToScreenSafe(x, posY, color);
-        DrawPixelToScreenSafe(x, posY + h - 1, color);
+        PlotSafe(plot, x, posY, color);
+        PlotSafe(plot, x, posY + h - 1, color);
     }
 
     for (int y = posY; y < posY + h; y++) {
-        DrawPixelToScreenSafe(posX, y, color);
-        DrawPixelToScreenSafe(posX + w - 1, y, color);
+        PlotSafe(plot, posX, y, color);
+        PlotSafe(plot, posX + w - 1, y, color);
     }
 
     for (int y = 0; y < h; y++) {
-        FillHorizontalLine(posX, posX + w, posY + y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(plot, posX, posX + w, posY + y, color, FillPatterns[(int)style]);
     }
 }
 
-void DrawCircle(int cx, int cy, int radius, uint32_t color, FillStyle style)
+void Raster2DCircle(Target2D target, int cx, int cy, int radius, uint32_t color, FillStyle style)
 {
+    const PlotFunc plot = TargetPlotFunc(target);
+
     int x = 0;
     int y = radius;
     int d = 3 - 2 * radius;
 
     while (x <= y)
     {
-        DrawPixelToScreenSafe(cx + x, cy + y, color);
-        DrawPixelToScreenSafe(cx - x, cy + y, color);
-        DrawPixelToScreenSafe(cx + x, cy - y, color);
-        DrawPixelToScreenSafe(cx - x, cy - y, color);
-        DrawPixelToScreenSafe(cx + y, cy + x, color);
-        DrawPixelToScreenSafe(cx - y, cy + x, color);
-        DrawPixelToScreenSafe(cx + y, cy - x, color);
-        DrawPixelToScreenSafe(cx - y, cy - x, color);
+        PlotSafe(plot, cx + x, cy + y, color);
+        PlotSafe(plot, cx - x, cy + y, color);
+        PlotSafe(plot, cx + x, cy - y, color);
+        PlotSafe(plot, cx - x, cy - y, color);
+        PlotSafe(plot, cx + y, cy + x, color);
+        PlotSafe(plot, cx - y, cy + x, color);
+        PlotSafe(plot, cx + y, cy - x, color);
+        PlotSafe(plot, cx - y, cy - x, color);
 
-        FillHorizontalLine(cx - x, cx + x, cy + y, color, FillPatterns[(int)style]);
-        FillHorizontalLine(cx - x, cx + x, cy - y, color, FillPatterns[(int)style]);
-        FillHorizontalLine(cx - y, cx + y, cy + x, color, FillPatterns[(int)style]);
-        FillHorizontalLine(cx - y, cx + y, cy - x, color, FillPatterns[(int)style]);
+        FillHorizontalLine(plot, cx - x, cx + x, cy + y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(plot, cx - x, cx + x, cy - y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(plot, cx - y, cx + y, cy + x, color, FillPatterns[(int)style]);
+        FillHorizontalLine(plot, cx - y, cx + y, cy - x, color, FillPatterns[(int)style]);
 
         if (d >= 0) {
             d += -4 * (y--) + 4;
@@ -437,8 +435,10 @@ void DrawCircle(int cx, int cy, int radius, uint32_t color, FillStyle style)
     }
 }
 
-void DrawEllipse(int cx, int cy, int rx, int ry, uint32_t color, FillStyle style)
+void Raster2DEllipse(Target2D target, int cx, int cy, int rx, int ry, uint32_t color, FillStyle style)
 {
+    const PlotFunc plot = TargetPlotFunc(target);
+
     int x = 0, y = ry;
     long rx2 = rx * rx, ry2 = ry * ry;
     long twoRx2 = 2 * rx2, twoRy2 = 2 * ry2;
@@ -447,13 +447,13 @@ void DrawEllipse(int cx, int cy, int rx, int ry, uint32_t color, FillStyle style
     long p = ry2 - (rx2 * ry) + (rx2 / 4);
     while (px < py)
     {
-        FillHorizontalLine(cx - x, cx + x, cy + y, color, FillPatterns[(int)style]);
-        FillHorizontalLine(cx - x, cx + x, cy - y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(plot, cx - x, cx + x, cy + y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(plot, cx - x, cx + x, cy - y, color, FillPatterns[(int)style]);
 
-        DrawPixelToScreenSafe(cx + x, cy + y, color);
-        DrawPixelToScreenSafe(cx - x, cy + y, color);
-        DrawPixelToScreenSafe(cx + x, cy - y, color);
-        DrawPixelToScreenSafe(cx - x, cy - y, color);
+        PlotSafe(plot, cx + x, cy + y, color);
+        PlotSafe(plot, cx - x, cy + y, color);
+        PlotSafe(plot, cx + x, cy - y, color);
+        PlotSafe(plot, cx - x, cy - y, color);
 
         x++;
         px += twoRy2;
@@ -470,13 +470,13 @@ void DrawEllipse(int cx, int cy, int rx, int ry, uint32_t color, FillStyle style
     p = (long)(ry2 * (x + 0.5f) * (x + 0.5f) + rx2 * (y - 1) * (y - 1) - rx2 * ry2);
     while (y >= 0)
     {
-        FillHorizontalLine(cx - x, cx + x, cy + y, color, FillPatterns[(int)style]);
-        FillHorizontalLine(cx - x, cx + x, cy - y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(plot, cx - x, cx + x, cy + y, color, FillPatterns[(int)style]);
+        FillHorizontalLine(plot, cx - x, cx + x, cy - y, color, FillPatterns[(int)style]);
 
-        DrawPixelToScreenSafe(cx + x, cy + y, color);
-        DrawPixelToScreenSafe(cx - x, cy + y, color);
-        DrawPixelToScreenSafe(cx + x, cy - y, color);
-        DrawPixelToScreenSafe(cx - x, cy - y, color);
+        PlotSafe(plot, cx + x, cy + y, color);
+        PlotSafe(plot, cx - x, cy + y, color);
+        PlotSafe(plot, cx + x, cy - y, color);
+        PlotSafe(plot, cx - x, cy - y, color);
 
         y--;
         py -= twoRx2;
@@ -492,7 +492,7 @@ void DrawEllipse(int cx, int cy, int rx, int ry, uint32_t color, FillStyle style
     }
 }
 
-static void WriteChar(int posX, int posY, char c, uint32_t color)
+static void WriteChar(PlotFunc plot, int posX, int posY, char c, uint32_t color)
 {
     uint64_t glyph = RasterFont8x8[(unsigned char)c];
 
@@ -503,16 +503,22 @@ static void WriteChar(int posX, int posY, char c, uint32_t color)
         for (int x = 0; x < 8; x++)
         {
             if (bits & (1 << (7 - x))) {
-                DrawPixelToScreenSafe(posX + x, posY + y, color);
+                PlotSafe(plot, posX + x, posY + y, color);
             }
         }
     }
 }
 
-void WriteString(const char* text, int posX, int posY, uint32_t color)
+void Raster2DString(Target2D target, const char* text, int length, int posX, int posY, rgba8 color)
 {
-    size_t length = strlen(text);
+    const PlotFunc plot = TargetPlotFunc(target);
+
     for (int i = 0; i < length; ++i) {
-        WriteChar(posX + i * GLYPH_WIDTH, posY, text[i], color);
+        WriteChar(plot, posX + i * GLYPH_WIDTH, posY, text[i], color);
     }
+}
+
+void Raster2DText(Target2D target, const char* text, int posX, int posY, rgba8 color)
+{
+    Raster2DString(target, text, (int)strlen(text), posX, posY, color);
 }

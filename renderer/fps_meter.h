@@ -3,6 +3,6 @@
 
 void FpsMeterInitialize();
 void FpsMeterUpdate();
-void FpsMeterDraw(int x, int y, int width, int height);
+void FpsMeterDraw(struct CommandList* commandList, int x, int y, int width, int height);
 
 #endif // PJD_RENDERER_FPS_METER_H

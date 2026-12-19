@@ -17,5 +17,6 @@ extern float DeltaTime;
 #define PJD_FULL_SCREEN TRUE
 
 #define PJD_FRAME_COMMAND_LIST_SIZE (4 * 1024 * 1024)
+#define PJD_OVERLAY_COMMAND_LIST_SIZE (256 * 1024)
 
 #endif // PJD_SHARED_H

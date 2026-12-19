@@ -1,6 +1,9 @@
 #ifndef PJD_RENDERER_RASTER_2D_H
 #define PJD_RENDERER_RASTER_2D_H
 
+#include "renderer/raster_types.h"
+#include "renderer/commandlist.h"
+
 enum class FillStyle
 {
     EMPTY_FILL,
@@ -25,14 +28,22 @@ enum class LineStyle
     DASHED_LINE
 };
 
-void RasterMode2D(bool direct);
-void DrawPixel(int x, int y, rgba8 color);
-void DrawPixelToScreen(int x, int y, rgba8 color);
-void DrawLine(int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness = 1, LineStyle style = LineStyle::SOLID_LINE);
-void DrawRectangle(int x, int y, int w, int h, rgba8 color, FillStyle style = FillStyle::SOLID_FILL);
-void DrawCircle(int cx, int cy, int radius, uint32_t color, FillStyle style = FillStyle::SOLID_FILL);
-void DrawEllipse(int cx, int cy, int rx, int ry, uint32_t color, FillStyle style = FillStyle::SOLID_FILL);
-void WriteString(const char* text, int posX, int posY, uint32_t color = COLOR(1, 1, 1));
+enum class Target2D : uint8_t
+{
+    SCREEN,
+    COLOR_BUFFER
+};
+
+#define MAX_2D_TEXT_LENGTH 1024
+
+void CmdSet2DTarget(CommandList* commandList, Target2D target);
+void CmdDrawPixel(CommandList* commandList, int x, int y, rgba8 color);
+void CmdDrawPixelToScreen(CommandList* commandList, int x, int y, rgba8 color);
+void CmdDrawLine(CommandList* commandList, int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness = 1, LineStyle style = LineStyle::SOLID_LINE);
+void CmdDrawRectangle(CommandList* commandList, int x, int y, int w, int h, rgba8 color, FillStyle style = FillStyle::SOLID_FILL);
+void CmdDrawCircle(CommandList* commandList, int cx, int cy, int radius, uint32_t color, FillStyle style = FillStyle::SOLID_FILL);
+void CmdDrawEllipse(CommandList* commandList, int cx, int cy, int rx, int ry, uint32_t color, FillStyle style = FillStyle::SOLID_FILL);
+void CmdWriteString(CommandList* commandList, const char* text, int posX, int posY, uint32_t color = COLOR(1, 1, 1));
 
 
 #endif // PJD_RENDERER_RASTER_2D_H
