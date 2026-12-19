@@ -148,6 +148,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         {
             const int fpsY = PJD_FB_HEIGHT - HUD_MARGIN - FPS_METER_HEIGHT;
             FpsMeterDraw(cmdOverlayBuffer, HUD_MARGIN, fpsY, FPS_METER_WIDTH, FPS_METER_HEIGHT);
+            ExportBufferStatsDraw(cmdOverlayBuffer, GetExportBufferStats(), HUD_MARGIN, fpsY - HUD_MARGIN - ExportBufferStatsHeight(), FPS_METER_WIDTH);
 #if PJD_USE_RENDER_STATS
             RenderStatsDraw(cmdOverlayBuffer, PJD_FB_WIDTH - HUD_MARGIN - RENDER_STATS_WIDTH, HUD_MARGIN, RENDER_STATS_WIDTH);
 #endif // PJD_USE_RENDER_STATS

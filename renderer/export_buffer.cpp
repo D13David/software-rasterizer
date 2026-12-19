@@ -3,6 +3,7 @@
 #include "common/arena_alloc.h"
 #include "renderer/raster.h"
 #include "renderer/raster2d_internal.h"
+#include "renderer/debughud.h"
 
 #include <assert.h>
 #include <atomic>
@@ -25,6 +26,12 @@ typedef struct ExportBuffer
     RangeInt*   Ranges;
 
     CRITICAL_SECTION RangeLock;
+
+    // debug stats
+    bool              Overflowed;
+    ExportBufferStats Gathered;
+    SRWLOCK           PublishedLock;
+    ExportBufferStats Published;
 
     uint8_t     Memory[1];
 } ExportBuffer;
@@ -66,6 +73,13 @@ ExportBufferHandle ExportBufferCreate(struct Arena* allocator, size_t capacity, 
 
     InitializeCriticalSection(&buffer->RangeLock);
 
+    buffer->Overflowed = false;
+    memset(&buffer->Gathered, 0, sizeof(buffer->Gathered));
+    buffer->Gathered.Capacity = capacity;
+    buffer->Gathered.MaxRanges = maxRanges;
+    InitializeSRWLock(&buffer->PublishedLock);
+    buffer->Published = buffer->Gathered;
+
     return buffer;
 }
 
@@ -90,6 +104,7 @@ const Range* ExportBufferReserve(ExportBufferHandle buffer, size_t size)
 
     if (size > buffer->Capacity - currentOffset || rangeIndex >= buffer->MaxRanges) 
     {
+        buffer->Overflowed = true;
         LeaveCriticalSection(&buffer->RangeLock);
         return NULL;
     }
@@ -155,101 +170,110 @@ void ExportBufferReset(ExportBufferHandle buffer, bool forceFlush)
         return;
     }
 
+    const size_t reserved = buffer->ReservedOffset.load(std::memory_order_relaxed);
+    const size_t ranges = buffer->NextRegionIndex.load(std::memory_order_relaxed);
+
+    if (reserved > 0)
+    {
+        ExportBufferStats& stats = buffer->Gathered;
+        stats.PeakBytes = max(stats.PeakBytes, reserved);
+        stats.PeakRanges = max(stats.PeakRanges, ranges);
+        stats.ExportedBytes += reserved;
+        stats.Batches++;
+    }
+
+    if (buffer->Overflowed)
+    {
+        buffer->Gathered.Spills++;
+        buffer->Overflowed = false;
+    }
+
     buffer->ReservedOffset.store(0, std::memory_order_relaxed);
     buffer->NextRegionIndex.store(0, std::memory_order_relaxed);
 }
 
-void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int width, int height)
+void ExportBufferPublishStats(ExportBufferHandle buffer)
 {
-    if (!buffer) return;
-
-    const Target2D target = Target2D::SCREEN;
-
-    // --- Stats Overlay ---
-    size_t reserved = buffer->ReservedOffset.load(std::memory_order_acquire);
-    size_t maxRanges = buffer->MaxRanges;
-    size_t nextIndex = buffer->NextRegionIndex.load(std::memory_order_acquire);
-
-    // Count published/reserved/unused regions
-    size_t published = 0;
-    size_t publishedRegions = 0;
-    size_t reservedRegions = 0;
-    for (size_t i = 0; i < nextIndex; ++i)
-    {
-        if (buffer->Ranges[i].Published.load(std::memory_order_acquire))
-        {
-            published += buffer->Ranges[i].Size;
-            publishedRegions++;
-        }
-        else
-            reservedRegions++;
-    }
-    size_t unusedRegions = maxRanges - nextIndex;
-
-    int line = 0;
-    Raster2DText(target, Format("Buffer Capacity: %.2f MB", buffer->Capacity / 1024.0f / 1024.0f), x, y + line * 16); line++;
-    Raster2DText(target, Format("Reserved: %.2f MB (%.1f%%)", reserved / 1024.0f / 1024.0f, (float)reserved / buffer->Capacity * 100.0f), x, y + line * 16); line++;
-    Raster2DText(target, Format("Published: %.2f MB (%.1f%%)", published / 1024.0f / 1024.0f, (float)published / buffer->Capacity * 100.0f), x, y + line * 16); line++;
-    Raster2DText(target, Format("Regions: %zu/%zu (Published: %zu, Reserved: %zu, Unused: %zu)", nextIndex, maxRanges, publishedRegions, reservedRegions, unusedRegions), x, y + line * 16); line++;
-
-    if (nextIndex > 0)
-    {
-        float avgSize = (float)reserved / nextIndex;
-        Raster2DText(target, Format("Average Range Size: %.1f bytes", avgSize), x, y + line * 16); line++;
+    if (buffer == NULL) {
+        return;
     }
 
-    // --- Memory Usage Bar ---
-    int barHeight = 16;
-    int barY = y + line * 16 + 4;
-    Raster2DRectangle(target, x, barY, width, barHeight, COLOR(0.1f, 0.1f, 0.1f), FillStyle::SOLID_FILL);
+    AcquireSRWLockExclusive(&buffer->PublishedLock);
+    buffer->Published = buffer->Gathered;
+    ReleaseSRWLockExclusive(&buffer->PublishedLock);
 
-    int reservedW = (int)((float)reserved / buffer->Capacity * width);
-    int publishedW = (int)((float)published / buffer->Capacity * width);
+    buffer->Gathered.PeakBytes = 0;
+    buffer->Gathered.PeakRanges = 0;
+    buffer->Gathered.ExportedBytes = 0;
+    buffer->Gathered.Batches = 0;
+    buffer->Gathered.Spills = 0;
+}
 
-    Raster2DRectangle(target, x, barY, reservedW, barHeight, COLOR(1.0f, 1.0f, 0.0f), FillStyle::SOLID_FILL);
-    Raster2DRectangle(target, x, barY, publishedW, barHeight, COLOR(0.0f, 1.0f, 0.0f), FillStyle::SOLID_FILL);
-
-    // --- Compressed Region Queue ---
-    int regionBarY = barY + barHeight + 8;
-    int regionBarH = 50;
-    const size_t bucketCount = width;
-    const size_t regionsPerBucket = (maxRanges + bucketCount - 1) / bucketCount;
-
-    for (size_t b = 0; b < bucketCount; ++b)
-    {
-        size_t startIdx = b * regionsPerBucket;
-        size_t endIdx = startIdx + regionsPerBucket;
-        if (endIdx > maxRanges) endIdx = maxRanges;
-
-        size_t pub = 0, res = 0, unused = 0;
-        for (size_t i = startIdx; i < endIdx; ++i)
-        {
-            if (i < nextIndex)
-            {
-                RangeInt& r = buffer->Ranges[i];
-                if (r.Published.load(std::memory_order_acquire)) pub++;
-                else res++;
-            }
-            else unused++;
-        }
-
-        int y0 = regionBarY;
-        if (pub)
-        {
-            int h = (int)((float)pub / regionsPerBucket * regionBarH);
-            Raster2DLine(target, x + (int)b, y0, x + (int)b, y0 + h, COLOR(0.0f, 1.0f, 0.0f));
-            y0 += h;
-        }
-        if (res)
-        {
-            int h = (int)((float)res / regionsPerBucket * regionBarH);
-            Raster2DLine(target, x + (int)b, y0, x + (int)b, y0 + h, COLOR(1.0f, 1.0f, 0.0f));
-            y0 += h;
-        }
-        if (unused)
-        {
-            int h = regionBarH - (y0 - regionBarY);
-            if (h > 0) Raster2DLine(target, x + (int)b, y0, x + (int)b, y0 + h, COLOR(0.25f, 0.25f, 0.25f));
-        }
+ExportBufferStats ExportBufferGetStats(ExportBufferHandle buffer)
+{
+    if (buffer == NULL) {
+        return {};
     }
+
+    AcquireSRWLockExclusive(&buffer->PublishedLock);
+    const ExportBufferStats stats = buffer->Published;
+    ReleaseSRWLockExclusive(&buffer->PublishedLock);
+
+    return stats;
+}
+
+#define STATS_BAR_HEIGHT       8
+#define STATS_RANGE_BAR_HEIGHT 4
+#define STATS_GAP              4
+
+int ExportBufferStatsHeight()
+{
+    return HudPanelHeight(HUD_LINE_HEIGHT + STATS_BAR_HEIGHT + STATS_GAP +          // bytes
+                          HUD_LINE_HEIGHT + STATS_RANGE_BAR_HEIGHT + STATS_GAP +    // ranges
+                          2 * HUD_LINE_HEIGHT);                                     // batches, traffic
+}
+
+static rgba8 UsageColor(float fraction, bool spilled)
+{
+    if (spilled) return HUD_COLOR_BAD;
+    if (fraction > 0.75f) return HUD_COLOR_WARN;
+    return HUD_COLOR_GOOD;
+}
+
+void ExportBufferStatsDraw(CommandList* commandList, const ExportBufferStats& stats, int x, int y, int width)
+{
+    const float toMB = 1.0f / (1024.0f * 1024.0f);
+    const bool spilled = stats.Spills > 0;
+    const float byteFractions = stats.Capacity ? (float)stats.PeakBytes / stats.Capacity : 0.0f;
+    const float rangesFractions = stats.MaxRanges ? (float)stats.PeakRanges / stats.MaxRanges : 0.0f;
+
+    int lineY = HudPanel(commandList, x, y, width, ExportBufferStatsHeight(), "EXPORT BUFFER");
+    const int textX = x + HUD_PADDING;
+    const int barW = width - 2 * HUD_PADDING;
+
+    // peak batch against the capacity
+    CmdWriteString(commandList, "peak", textX, lineY, HUD_COLOR_LABEL);
+    CmdWriteString(commandList, Format("%7.1f / %.0f MB %5.1f%%", stats.PeakBytes * toMB, stats.Capacity * toMB, byteFractions * 100.0f),
+        textX + 7 * 8, lineY, UsageColor(byteFractions, spilled));
+    lineY += HUD_LINE_HEIGHT;
+    HudBar(commandList, textX, lineY, barW, STATS_BAR_HEIGHT, byteFractions, UsageColor(byteFractions, spilled));
+    lineY += STATS_BAR_HEIGHT + STATS_GAP;
+
+    // peak ranges against the range table
+    CmdWriteString(commandList, "ranges", textX, lineY, HUD_COLOR_LABEL);
+    CmdWriteString(commandList, Format("%7zu / %zu MB %5.1f%%", stats.PeakRanges, stats.MaxRanges, rangesFractions * 100.0f),
+        textX + 7 * 8, lineY, UsageColor(rangesFractions, false));
+    lineY += HUD_LINE_HEIGHT;
+    HudBar(commandList, textX, lineY, barW, STATS_BAR_HEIGHT, rangesFractions, UsageColor(rangesFractions, false));
+    lineY += STATS_BAR_HEIGHT + STATS_GAP;
+
+    // batches, a spill splits a vertex transform pass
+    CmdWriteString(commandList, "batches", textX, lineY, HUD_COLOR_LABEL);
+    CmdWriteString(commandList, Format("%7d", stats.Batches), textX + 7 * 8, lineY, HUD_COLOR_TEXT);
+    CmdWriteString(commandList, "spills", textX + 17 * 8, lineY, HUD_COLOR_LABEL);
+    CmdWriteString(commandList, Format("%4d", stats.Spills), textX + 23 * 8, lineY, spilled ? HUD_COLOR_BAD : HUD_COLOR_TEXT);
+    lineY += HUD_LINE_HEIGHT;
+
+    CmdWriteString(commandList, "reserved", textX, lineY, HUD_COLOR_LABEL);
+    CmdWriteString(commandList, Format("%7.1f MB / frame", stats.ExportedBytes * toMB), textX + 7 * 8, lineY, HUD_COLOR_TEXT);
 }

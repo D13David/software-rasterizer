@@ -34,7 +34,7 @@ static struct
 void RenderStatsPublish()
 {
     AcquireSRWLockExclusive(&PublishedLock);
-#define F(name, label) Published.QuadsDepthRejected = Stats.name.exchange(0, std::memory_order_relaxed);
+#define F(name, label) Published.name = Stats.name.exchange(0, std::memory_order_relaxed);
     RENDER_STAT_FIELDS(F)
 #undef F
     ReleaseSRWLockExclusive(&PublishedLock);
@@ -46,9 +46,21 @@ void RenderStatsDraw(CommandList* commandList, int posX, int posY, int width)
     const auto stats = Published;
     ReleaseSRWLockExclusive(&PublishedLock);
 
-    int offsetY = posY;
+    int numFields = 0;
+#define F(name, label) numFields++;
+        RENDER_STAT_FIELDS(F)
+#undef F
 
-#define F(name, label) CmdWriteString(commandList, Format(label ": %d", stats.name), posX, offsetY), offsetY += 10;
+    int offsetY = HudPanel(commandList, posX, posY, width, HudPanelHeight(numFields * HUD_LINE_HEIGHT), "RENDER STATS");
+    const int textX = posX + HUD_PADDING;
+    const int valueRight = posX + width - HUD_PADDING;
+
+    const char* value;
+#define F(name, label) \
+    CmdWriteString(commandList, label, textX, offsetY, HUD_COLOR_LABEL); \
+    value = Format("%d", stats.name); \
+    CmdWriteString(commandList, value, valueRight - (int)strlen(value) * 8, offsetY, HUD_COLOR_TEXT); \
+    offsetY += HUD_LINE_HEIGHT;
     RENDER_STAT_FIELDS(F)
 #undef F
 }

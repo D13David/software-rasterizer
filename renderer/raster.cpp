@@ -16,8 +16,6 @@
 #define EXPORT_BUFFER_MAX_REGIONS (EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8))
 #define THREAD_POOL_MAX_JOBS (1024 * 32)
 
-extern bool ShowPerformanceMetrics;
-
 RasterContext       Ctx;
 ThreadPoolHandle    ThreadPool;
 vec2i               TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
@@ -191,11 +189,15 @@ void SetDebugMode(DebugMode mode)
 }
 #endif
 
+ExportBufferStats GetExportBufferStats()
+{
+    return ExportBufferGetStats(ExportBuffer);
+}
+
 ExecuteSettings RasterGetExecuteSettings()
 {
     ExecuteSettings settings = {};
     settings.WireframeOverlay = WireframeOverlay;
-    settings.ShowPerformanceMetrics = ShowPerformanceMetrics;
 #if PJD_DEBUG_VIEW_ENABLED
     settings.DebugMode = (uint8_t)RequestedDebugMode;
 #endif // PJD_DEBUG_VIEW_ENABLED
@@ -479,6 +481,8 @@ void BeginFrame()
 
 void ExecuteFrameBegin()
 {
+    ExportBufferPublishStats(ExportBuffer);
+
 #if PJD_USE_RENDER_STATS
     RenderStatsPublish();
 #endif // PJD_USE_RENDER_STATS
@@ -618,10 +622,6 @@ static void ExecuteResolveFrameBuffer()
 #else
     memcpy(outCB, ColorBuffer[Frame], PJD_FB_WIDTH * PJD_FB_HEIGHT * sizeof(uint32_t));
 #endif
-
-    if (ExecSettings.ShowPerformanceMetrics) {
-        ExportBufferBucketsDebugDraw(ExportBuffer, 0, 300, PJD_FB_WIDTH / 4, 50);
-    }
 
     ExportBufferReset(ExportBuffer, true);
 }

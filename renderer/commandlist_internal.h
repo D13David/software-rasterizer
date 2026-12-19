@@ -126,7 +126,6 @@ void CommandListInitialize(CommandList* list, void* memory, size_t capacity);
 struct ExecuteSettings
 {
     bool        WireframeOverlay;
-    bool        ShowPerformanceMetrics;
     uint8_t     DebugMode;
 };
 

@@ -24,6 +24,20 @@ void ExportBufferReset(ExportBufferHandle buffer, bool forceFlush);
 const Range* ExportBufferReserve(ExportBufferHandle buffer, size_t size);
 void ExportBufferPublish(ExportBufferHandle buffer, const Range* range);
 
-void ExportBufferBucketsDebugDraw(ExportBufferHandle buffer, int x, int y, int width, int height);
+struct ExportBufferStats
+{
+    size_t  Capacity;
+    size_t  MaxRanges;
+    size_t  PeakBytes;
+    size_t  PeakRanges;
+    size_t  ExportedBytes;
+    int     Batches;
+    int     Spills;
+};
+
+void ExportBufferPublishStats(ExportBufferHandle buffer);
+ExportBufferStats ExportBufferGetStats(ExportBufferHandle buffer);
+int ExportBufferStatsHeight();
+void ExportBufferStatsDraw(struct CommandList* commandList, const ExportBufferStats& stats, int x, int y, int width);
 
 #endif // PJD_RENDERER_EXPORT_BUFFER_H
