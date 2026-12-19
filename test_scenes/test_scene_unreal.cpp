@@ -62,7 +62,7 @@ void SceneDestroy()
     numMeshes = 0;
 }
 
-static void DrawMesh(MeshHandle mesh, PipelineHandle pipeline, float tx, float ty, float tz)
+static void DrawMesh(CommandList* commandList, MeshHandle mesh, PipelineHandle pipeline, float tx, float ty, float tz)
 {
     PROFILE_AUTO("DrawMesh");
 
@@ -92,9 +92,9 @@ static void DrawMesh(MeshHandle mesh, PipelineHandle pipeline, float tx, float t
     mat4 WorldViewProj;
     Matrix4Mul(WorldMat, ProjectionMat, WorldViewProj);
 
-    SetPipeline(pipeline);
+    CmdSetPipeline(commandList, pipeline);
 
-    MeshDraw(mesh, WorldViewProj, true);
+    MeshDraw(commandList, mesh, WorldViewProj, true);
 }
 
 void SceneRenderFrame(CommandList* commandList)
@@ -115,14 +115,14 @@ void SceneRenderFrame(CommandList* commandList)
         }
     }
 
-    Clear(RGB(0, 0, 0));
+    CmdClear(commandList, RGB(0, 0, 0));
 
     for (int i = 0; i < numMeshes; ++i) {
-        DrawMesh(Gmesh[i], MeshPipelines[i], (i - numMeshes / 2) * 250, 0, 400);
+        DrawMesh(commandList, Gmesh[i], MeshPipelines[i], (i - numMeshes / 2) * 250, 0, 400);
     }
 }
 
-void SceneRenderOverlay2D()
+void SceneRenderOverlay2D(CommandList* commandList)
 {
 }
 
