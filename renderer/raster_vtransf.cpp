@@ -350,7 +350,7 @@ void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int first
     PROFILE_AUTO("Vertex Transform");
 
 #if PJD_USE_RENDER_STATS
-    const int numWorkers = min(ThreadPoolGetNumWorkers(ThreadPool), MAX_VERTEX_TRANSFORM_WORKERS);
+    const int numWorkers = min(ThreadPoolGetNumWorkers(ThreadPool) + 1, MAX_VERTEX_TRANSFORM_WORKERS);
     for (int i = 0; i < numWorkers; ++i) {
         TransformWorkerStats[i].Stats = {};
     }
