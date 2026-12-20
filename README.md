@@ -1,51 +1,115 @@
+
 # Software Rasterizer
 
-A **software rasterizer** implementing some rasterization techniques.
-Designed to explore low-level rendering pipelines, CPU rasterization, and tiled framebuffer layouts...
+A CPU-based software renderer implementing modern rasterization techniques, exploring low-level rendering pipelines, memory layouts, and parallel execution.
 
----
+**[Project Website & Gallery](https://d13david.github.io/)**
 
 ## Features
 
-- **Tile-Based Rasterization** – Processes geometry in 16×16 pixel tiles for efficient screen-space rendering.
-- **Fixed-Point Rasterization** – Uses 28.4 fixed-point coordinates for precise subpixel triangle coverage.
-- **Half-Space Edge Functions** – Implements integer edge equations with the top-left fill rule.
-- **Hierarchical Tile Culling** – Classifies tiles as outside, partially covered, or fully covered to skip unnecessary pixel tests.
-- **Morton-Order Framebuffer** – Uses Z-order pixel indexing to improve spatial memory locality.
+- **Tile-Based Rasterization** – Processes geometry in 16×16 pixel tiles.
+- **Fixed-Point Rasterization** – Uses 28.4 fixed-point coordinates for subpixel precision.
+- **Half-Space Edge Functions** – Integer edge equations with the top-left fill rule.
+- **Hierarchical Tile Culling** – Classifies tiles as outside, partially covered, or fully covered.
+- **Morton-Order Framebuffer** – Uses Z-order pixel indexing for improved spatial memory locality.
 - **Multithreaded Rendering** – Parallelizes vertex processing, triangle binning, and tile rasterization.
 - **Perspective-Correct Interpolation** – Reconstructs texture coordinates and vertex attributes using reciprocal W.
-- **Frustum Clipping & Backface Culling** – Discards invisible geometry before rasterization.
-- **Derivative-Based Mipmapping** – Selects texture mip levels based on screen-space derivatives.
-- **Texture Filtering** – Supports multiple texture sampling modes, including nearest-neighbor and Unreal-style filtering.
-- **Bounded Triangle Export** – Uses fixed-size buffers and chunked processing to control intermediate memory usage.
-- **Command-List Rendering** – Separates command recording from execution with resource lifetime tracking.
-- **Debug Visualization** – Provides visualization modes for tile classification, mip levels, derivatives, depth, and wireframes.
-- **AVX2 Optimizations** – Leverages SIMD instructions for CPU-side acceleration.
-- **Deferred Command Recording** – Separates frame recording from execution through command lists, decoupling scene submission from rasterization.
-- **Decoupled Rendering API** – Provides a high-level rendering interface that hides the underlying rasterization implementation.
-- **Resource Lifetime Management** – Tracks resource references across command lists and validates their validity during execution.
-- **Explicit Resource Lifetimes** – Organizes GPU-style resources into persistent, scene, and frame lifetimes, with automatic cleanup at their respective boundaries.
-- **Handle-Based Resource Management** – Uses typed handles to reference buffers, textures, meshes, and pipelines without exposing raw ownership.
-- **Command-List Resource Tracking** – Tracks resource references during frame recording and validates their lifetime before execution.
-- **Bounded Memory Usage** – Uses fixed-capacity triangle export buffers and chunked processing to avoid unbounded intermediate allocations.
-- **Allocation Reuse** – Reuses rendering buffers and intermediate storage across processing stages to reduce allocation overhead.
-- **Debug Overlays & Render Stats** – Visualize performance metrics and rendering pipeline stages.
-- **2D Rasterization** – Supports rendering of 2D primitives and UI elements.
+- **Frustum Clipping & Backface Culling** – Rejects invisible geometry before rasterization.
+- **Derivative-Based Mipmapping** – Selects texture mip levels using screen-space derivatives.
+- **Texture Filtering** – Supports nearest-neighbor and additional filtering modes.
+- **AVX2 Optimizations** – Uses SIMD instructions for CPU-side acceleration.
+- **Bounded Memory Usage** – Fixed-capacity triangle buffers, chunked processing, and allocation reuse.
+- **Command-List Rendering** – Separates command recording from execution.
+- **Resource Management** – Typed handles, explicit resource lifetimes, and command-list resource tracking.
+- **2D Rasterization** – Supports 2D primitives and UI elements.
+- **Debug Visualization** – Visualizes tile classification, mip levels, derivatives, depth, wireframes, and rendering statistics.
+
+## Screenshots & Visualization
+
+Explore rendered scenes and debug visualizations on the project website.
+
+**[View Project Website](https://d13david.github.io/)**
+
+## Build Instructions
+
+### Requirements
+
+- Windows
+- CMake 3.25+
+- Visual Studio 2026 with C++ development tools
+- ClangCL toolset
+- C++20
+- x64 architecture
+- AVX2-capable CPU (AVX2 enabled by default)
+
+### Build
+
+Clone the repository:
+
+```bash
+git clone https://github.com/D13David/software-rasterizer.git
+cd software-rasterizer
+```
+
+Configure using the included CMake preset:
+
+```bash
+cmake --preset x64
+```
+
+Build:
+
+```bash
+# Release
+cmake --build --preset x64-release
+
+# Debug
+cmake --build --preset x64-debug
+
+# Profile
+cmake --build --preset x64-profile
+```
+
+Alternatively, use the provided Windows build script:
+
+```bat
+build.cmd
+build.cmd debug
+build.cmd release
+build.cmd profile
+build.cmd all
+```
+
+The executable is generated in the corresponding build configuration directory.
+
+## Architecture
+
+The renderer uses a deferred command-list architecture to decouple rendering submission from execution.
+
+Resources are referenced through typed handles and organized into explicit lifetime categories:
+
+- **Persistent** – Resources that survive across frames.
+- **Scene** – Resources associated with a scene.
+- **Frame** – Temporary resources associated with a frame.
+
+Command lists track resource references and validate their validity during execution.
+
+Rendering workloads are parallelized across CPU threads, while reusable buffers and bounded intermediate storage help control memory consumption.
+
+## Technical Focus
+
+This project explores:
+
+- CPU rasterization and GPU pipeline fundamentals.
+- Fixed-point arithmetic and triangle coverage.
+- Hierarchical tile classification.
+- Cache-friendly memory layouts.
+- Multithreading and SIMD optimization.
+- Perspective-correct interpolation and texture filtering.
+- Deferred execution and resource lifetime management.
+
 ---
 
-## Screenshots
+**Repository:** [github.com/D13David/software-rasterizer](https://github.com/D13David/software-rasterizer)
 
-<p float="left">
-  <a href="pictures/test_scene_1.jpg">
-    <img src="pictures/test_scene_1.jpg" width="49%" />
-  </a>
-  <a href="pictures/test_scene_2.jpg">
-    <img src="pictures/test_scene_2.jpg" width="49%" />
-  </a>
-  <a href="pictures/test_scene_1.jpg">
-    <img src="pictures/test_scene_3.jpg" width="49%" />
-  </a>
-  <a href="pictures/test_scene_2.jpg">
-    <img src="pictures/test_scene_4.jpg" width="49%" />
-  </a>
-</p>
+**Project Website:** [d13david.github.io](https://d13david.github.io/)
