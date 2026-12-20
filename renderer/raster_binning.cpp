@@ -210,14 +210,15 @@ static TileMasks ClassifyMacroBinEntry(const BinningContext* binning, const Macr
         return masks;
     }
 
-    const TriSetup& setup = binning->Triangles[entry.TriangleIndex].Setup;
+    TriEdges edges;
+    TriSetupComputeEdges(&binning->Triangles[entry.TriangleIndex].Setup, &edges);
 
     for (int ty = minTileY; ty <= maxTileY; ++ty)
     { 
         for (int tx = minTileX; tx <= maxTileX; ++tx)
         {
             const uint64_t bit = 1ull << LocalTileIndex(tx, ty, firstTileX, firstTileY);
-            switch (ClassifyScreenTile(tx, ty, setup.Edges))
+            switch (ClassifyScreenTile(tx, ty, edges.Edges))
             {
             case TileCoverage::TILE_NO_COVERAGE:
                 ++*culled;

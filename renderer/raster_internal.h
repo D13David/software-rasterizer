@@ -4,6 +4,7 @@
 #include "renderer/raster.h"
 #include "renderer/raster_debug.h"
 #include "renderer/render_stats.h"
+#include "math/half.h"
 
 // enable checkerboard rendering (prototype)
 #define ENABLE_CHECKERBOARD_RENDERING 0
@@ -147,36 +148,54 @@ struct ScreenTile
     int       NumTriangles;
 };
 
-struct PJD_ALIGN(64) TriSetup
+struct TriSetup
 {
-    int     Edges[3][3];            // {A, B, C} per edge                           36 byte
-    int8_t  Bias[3];                // edge bias per edge (0, -1)                    3 byte
-    int8_t  Pad;                    //                                               1 byte
-    float   InvArea;                // 1 / (2 * signed area), 0 mark a hole          4 byte
-    int16_t MinX, MinY, MaxX, MaxY; // quad-aligned screen bounds                    8 byte
     int16_t X[3], Y[3];             // snapped vertex position, 28.4 fixed-point    12 byte
+    int16_t MinX, MinY, MaxX, MaxY; // quad-aligned screen bounds                    8 byte
+    float   InvArea;                // 1 / (2 * signed area), 0 marks a hole         4 byte
+    int     EdgeC[3];               // constant term C per edge                     12 byte
 };
 
-static_assert(sizeof(TriSetup), "TriSetup needs to stay within one cache-line");
+static_assert(sizeof(TriSetup) == 36, "TriSetup size changed");
+
+struct TriEdges
+{
+    int Edges[3][3];          // edge coefficients: A, B, C
+    int Bias[3];              // fill rule bias per edge (0 or -1)
+};
+
+struct AttrPlane
+{
+    float Value;
+    float Ddx;
+    float Ddy;
+};
+
+struct HalfVertexAttributes
+{
+    uint16_t Vertex[3][6];    // r, g, b, nx, ny, nz per vertex
+};
 
 struct ExportAttributes
 {
-    float Z;                   // z / w     4 byte
-    float InvW;                // 1 / w     4 byte
-    float UOverW;              // u / w     4 byte
-    float VOverW;              // v / w     4 byte
-    vec3  Color;               // rgb      12 byte
-    vec3  Normal;              // xyz      12 byte
+    AttrPlane       Z;                      // 12 byte, z / w
+    AttrPlane       InvW;                   // 12 byte, 1 / w
+    AttrPlane       UOverW;                 // 12 byte, u / w
+    AttrPlane       VOverW;                 // 12 byte, v / w
+    HalfVertexAttributes ColorAndNormal;    // 36 byte
 };
 
 struct PJD_ALIGN(64) ExportTriangle
 {
-    TriSetup         Setup;     //  64 byte
-    ExportAttributes Vertex[3]; // 120 byte (+8 padding)
-    uint32_t         DrawIndex;
+    TriSetup         Setup;     //  36 byte
+    uint16_t         DrawIndex; //   2 byte
+    uint16_t         Pad1;       //  2 byte
+    ExportAttributes Planes;    //  84 byte
+    uint32_t         Pad2;      //   4 byte
 };
 
-static_assert(sizeof(ExportTriangle) == 192, "ExportTriangle size changed");
+static_assert(sizeof(ExportTriangle) == 128, "ExportTriangle needs to stay within two cache-lines");
+static_assert(MAX_DRAWS_PER_FLUSH <= 65536, "ExportTriangle DrawIndex is 16 bits");
 
 struct ExportSpan
 {
@@ -340,15 +359,11 @@ static PJD_INLINE bool SetupTriangle(float sx0, float sy0, float sx1, float sy1,
         return false;
     }
 
-    outSetup->Edges[0][0] = y1 - y2; outSetup->Edges[0][1] = x2 - x1; outSetup->Edges[0][2] = x1 * y2 - y1 * x2;
-    outSetup->Edges[1][0] = y2 - y0; outSetup->Edges[1][1] = x0 - x2; outSetup->Edges[1][2] = x2 * y0 - y2 * x0;
-    outSetup->Edges[2][0] = y0 - y1; outSetup->Edges[2][1] = x1 - x0; outSetup->Edges[2][2] = x0 * y1 - y0 * x1;
-
-    outSetup->Bias[0] = (int8_t)EdgeBias(x1, y1, x2, y2);
-    outSetup->Bias[1] = (int8_t)EdgeBias(x2, y2, x0, y0);
-    outSetup->Bias[2] = (int8_t)EdgeBias(x0, y0, x1, y1);
-
     outSetup->InvArea = 1.0f / area;
+
+    outSetup->EdgeC[0] = x1 * y2 - y1 * x2;
+    outSetup->EdgeC[1] = x2 * y0 - y2 * x0;
+    outSetup->EdgeC[2] = x0 * y1 - y0 * x1;
 
     vec4i bounds;
     ComputeAABB(x0, y0, x1, y1, x2, y2, bounds);
@@ -361,6 +376,96 @@ static PJD_INLINE bool SetupTriangle(float sx0, float sy0, float sx1, float sy1,
     outSetup->Y[0] = (int16_t)y0; outSetup->Y[1] = (int16_t)y1; outSetup->Y[2] = (int16_t)y2;
 
     return true;
+}
+
+static PJD_INLINE void TriSetupComputeEdges(const TriSetup* setup, TriEdges* out)
+{
+    const int x0 = setup->X[0], y0 = setup->Y[0];
+    const int x1 = setup->X[1], y1 = setup->Y[1];
+    const int x2 = setup->X[2], y2 = setup->Y[2];
+
+    out->Edges[0][0] = y1 - y2; out->Edges[0][1] = x2 - x1; out->Edges[0][2] = setup->EdgeC[0];
+    out->Edges[1][0] = y2 - y0; out->Edges[1][1] = x0 - x2; out->Edges[1][2] = setup->EdgeC[1];
+    out->Edges[2][0] = y0 - y1; out->Edges[2][1] = x1 - x0; out->Edges[2][2] = setup->EdgeC[2];
+
+    out->Bias[0] = EdgeBias(x1, y1, x2, y2);
+    out->Bias[1] = EdgeBias(x2, y2, x0, y0);
+    out->Bias[2] = EdgeBias(x0, y0, x1, y1);
+}
+
+static PJD_INLINE AttrPlane SetupAttributePlane(const TriSetup* setup, const TriEdges* edges, float a0, float a1, float a2)
+{
+    const float scale = SUBPIXEL_SCALE * setup->InvArea;
+    const float d1 = a1 - a0;
+    const float d2 = a2 - a0;
+    return { a0, (edges->Edges[1][0] * d1 + edges->Edges[2][0] * d2) * scale, (edges->Edges[1][1] * d1 + edges->Edges[2][1] * d2) * scale };
+}
+
+static PJD_INLINE uint16_t HalfFromFloatClamped(float value)
+{
+    return HalfFromFloat(Clamp(value, -65504.0f, 65504.0f));
+}
+
+static PJD_INLINE void PlanesFromHalfVertexAttributes(const TriSetup* setup, const TriEdges* edges, const HalfVertexAttributes* in, float dx, float dy, AttrPlane out[6])
+{
+    const float scale = SUBPIXEL_SCALE * setup->InvArea;
+#if PJD_HALF_F16C
+    const uint16_t* src = in->Vertex[0];
+
+    // load the three vertices into separate AVX registers. the final vertex requires a partial load because the attributes
+    // occupy 18 half-floats rather than 24
+    int v2Tail;
+    memcpy(&v2Tail, src + 16, sizeof(v2Tail));
+
+    const __m256 v0 = _mm256_cvtph_ps(_mm_loadu_si128((const __m128i*)(src + 0)));
+    const __m256 v1 = _mm256_cvtph_ps(_mm_loadu_si128((const __m128i*)(src + 6)));
+    const __m256 v2 = _mm256_cvtph_ps(_mm_unpacklo_epi64(_mm_loadu_si128((const __m128i*)(src + 12)), _mm_cvtsi32_si128(v2Tail)));
+
+    // attribute interpolation: a = a0 + w1 * (a1 - a0) + w2 * (a2 - a0), where w1 and w2 are the barycentric edge weights
+    const __m256 d1 = _mm256_sub_ps(v1, v0);
+    const __m256 d2 = _mm256_sub_ps(v2, v0);
+
+    const __m256 edge1Dx = _mm256_set1_ps((float)edges->Edges[1][0]);
+    const __m256 edge2Dx = _mm256_set1_ps((float)edges->Edges[2][0]);
+    const __m256 edge1Dy = _mm256_set1_ps((float)edges->Edges[1][1]);
+    const __m256 edge2Dy = _mm256_set1_ps((float)edges->Edges[2][1]);
+
+    const __m256 scaleVec = _mm256_set1_ps(scale);
+    const __m256 ddx = _mm256_mul_ps(_mm256_add_ps(_mm256_mul_ps(edge1Dx, d1), _mm256_mul_ps(edge2Dx, d2)), scaleVec);
+    const __m256 ddy = _mm256_mul_ps(_mm256_add_ps(_mm256_mul_ps(edge1Dy, d1), _mm256_mul_ps(edge2Dy, d2)), scaleVec);
+
+    const __m256 value = _mm256_add_ps(v0, _mm256_add_ps(_mm256_mul_ps(ddx, _mm256_set1_ps(dx)), _mm256_mul_ps(ddy, _mm256_set1_ps(dy))));
+
+    float values[3][8];
+    _mm256_storeu_ps(values[0], value);
+    _mm256_storeu_ps(values[1], ddx);
+    _mm256_storeu_ps(values[2], ddy);
+
+    for (int i = 0; i < 6; ++i) {
+        out[i] = { values[0][i], values[1][i], values[2][i] };
+    }
+
+#else
+    for (int i = 0; i < 6; ++i)
+    {
+        const float a0 = FloatFromHalf(in->Vertex[0][i]);
+        const float d1 = FloatFromHalf(in->Vertex[1][i]) - a0;
+        const float d2 = FloatFromHalf(in->Vertex[2][i]) - a0;
+        const float ddx = (edges->Edges[1][0] * d1 + edges->Edges[2][0] * d2) * scale;
+        const float ddy = (edges->Edges[1][1] * d1 + edges->Edges[2][1] * d2) * scale;
+        out[i] = { a0 + ddx * dx + ddy * dy, ddx, ddy };
+    }
+#endif
+}
+
+static PJD_INLINE float PlaneEval(const AttrPlane& plane, float dx, float dy)
+{
+    return plane.Value + plane.Ddx * dx + plane.Ddy * dy;
+}
+
+static PJD_INLINE AttrPlane PlaneRebase(const AttrPlane& plane, float dx, float dy)
+{
+    return { PlaneEval(plane, dx, dy), plane.Ddx,  plane.Ddy };
 }
 
 static PJD_INLINE bool IsExportedTriangle(const ExportTriangle* tri)

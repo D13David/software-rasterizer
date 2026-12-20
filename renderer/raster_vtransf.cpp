@@ -127,15 +127,29 @@ static int ClipTriangleAgainstFrustum(ClipVertex verts[3], uint8_t m0, uint8_t m
     return count;
 }
 
-static PJD_INLINE void ExportClipVertexAttributes(const ClipVertex& vert, ExportAttributes* outAttribs)
+static PJD_INLINE void ExportTriangleAttributes(const TriSetup* setup, const ClipVertex& v0, const ClipVertex& v1, const ClipVertex& v2, ExportAttributes* out)
 {
-    float invW         = vert.ClipSpacePos[3];
-    outAttribs->Z      = vert.ClipSpacePos[2];
-    outAttribs->InvW   = invW;
-    outAttribs->UOverW = vert.TexCoords[0] * invW;
-    outAttribs->VOverW = vert.TexCoords[1] * invW;
-    Vec3Copy(vert.Normal, outAttribs->Normal);
-    Vec3Copy(vert.Color, outAttribs->Color);
+    TriEdges edges;
+    TriSetupComputeEdges(setup, &edges);
+
+    const float invW0 = v0.ClipSpacePos[3];
+    const float invW1 = v1.ClipSpacePos[3];
+    const float invW2 = v2.ClipSpacePos[3];
+
+    out->Z      = SetupAttributePlane(setup, &edges, v0.ClipSpacePos[2], v1.ClipSpacePos[2], v2.ClipSpacePos[2]);
+    out->InvW   = SetupAttributePlane(setup, &edges, invW0, invW1, invW2);
+    out->UOverW = SetupAttributePlane(setup, &edges, v0.TexCoords[0] * invW0, v1.TexCoords[0] * invW1, v2.TexCoords[0] * invW2);
+    out->VOverW = SetupAttributePlane(setup, &edges, v0.TexCoords[1] * invW0, v1.TexCoords[1] * invW1, v2.TexCoords[1] * invW2);
+
+    const ClipVertex* vertices[] = { &v0, &v1, &v2 };
+    for (int v = 0; v < 3; ++v)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            out->ColorAndNormal.Vertex[v][0 + i] = HalfFromFloatClamped(vertices[v]->Color[i]);
+            out->ColorAndNormal.Vertex[v][3 + i] = HalfFromFloatClamped(vertices[v]->Normal[i]);
+        }
+    }
 }
 
 static vec2 TexCoordDefault = { 0, 0 };
@@ -313,10 +327,10 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
                     continue;
                 }
 
-                ExportClipVertexAttributes(v0, &exportPtr->Vertex[0]);
-                ExportClipVertexAttributes(v1, &exportPtr->Vertex[1]);
-                ExportClipVertexAttributes(v2, &exportPtr->Vertex[2]);
-                exportPtr->DrawIndex = draw->DrawIndex;
+                ExportTriangleAttributes(&exportPtr->Setup, v0, v1, v2, &exportPtr->Planes);
+                exportPtr->DrawIndex = (uint16_t)draw->DrawIndex;
+                exportPtr->Pad1 = 0;
+                exportPtr->Pad2 = 0;
 
                 ++exportPtr;
 
