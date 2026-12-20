@@ -150,6 +150,8 @@ static void RefreshDisplay(size_t numNodes, double nowMs)
         display->PeakMs = summary->PeakMs;
         display->Calls = (float)summary->Calls / Context.SummaryFrames;
         *summary = {};
+
+        maxPeakMs = max(maxPeakMs, display->PeakMs);
     }
 
     Context.NumDisplay = numNodes;
@@ -167,7 +169,7 @@ void ProfilerReset()
         ProfileNode* node = &Context.Nodes[i];
         ProfileSummary* summary = &Context.Summary[i];
         summary->SumMs += node->Sum;
-        summary->PeakMs += max(summary->PeakMs, node->Sum);
+        summary->PeakMs = max(summary->PeakMs, node->Sum);
         summary->Calls += node->Count;
         node->Sum = 0.0;
         node->Count = 0;
