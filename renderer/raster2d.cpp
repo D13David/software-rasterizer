@@ -291,9 +291,6 @@ static PlotFunc TargetPlotFunc(Target2D target)
 
 static PJD_INLINE void PlotSafe(PlotFunc plot, int x, int y, rgba8 color)
 {
-    if (x < 0 || x > PJD_FB_WIDTH - 1 || y < 0 || y > PJD_FB_HEIGHT - 1) {
-        return;
-    }
     plot(x, y, color);
 }
 

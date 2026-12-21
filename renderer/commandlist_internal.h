@@ -16,6 +16,7 @@ enum class CmdType : uint8_t
     SETTEXTURE,
     DRAWTRIANGLELIST,
     RESOLVE,
+    SETRENDERTARGET,
     SET2DTARGET,
     DRAWLINE,
     DRAWRECTANGLE,
@@ -60,6 +61,10 @@ PJD_BEGIN_COMMAND(DrawTriangleList, DRAWTRIANGLELIST)
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(Resolve, RESOLVE)
+PJD_END_COMMAND()
+
+PJD_BEGIN_COMMAND(SetRenderTarget, SETRENDERTARGET)
+    RenderTargetView Target;
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(Set2DTarget, SET2DTARGET)
@@ -129,10 +134,12 @@ struct ExecuteSettings
     uint8_t     DebugMode;
 };
 
-void RenderThreadStart();
+void RenderThreadStart(int swapChainImageCount);
 void RenderThreadStop();
 void RenderThreadBeginFrame();
-void RenderThreadAcquireFrameBuffer();
+uint32_t RenderThreadAcquireFrameBuffer();
+uint32_t RenderThreadPresentBegin();
+void RenderThreadPresentEnd();
 bool RenderThreadIsPresenting();
 
 //-----------------------------------------------------------------------------

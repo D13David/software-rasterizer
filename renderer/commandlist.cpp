@@ -109,6 +109,7 @@ void CmdResolve(CommandList* commandList)
 {
     CommandListRecord<CmdDataResolve>(commandList);
 }
+
 void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel)
 {
     BufferView vertexBufferView, indexBufferView;
@@ -127,6 +128,21 @@ void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, Buffer
         Matrix4Copy(transform, cmd->Transform);
         CommandListReference(commandList, vertexBufferView.Lifetime);
         CommandListReference(commandList, indexBufferView.Lifetime);
+    }
+}
+
+void CmdSetRenderTarget(CommandList* commandList, RenderTargetHandle target)
+{
+    RenderTargetView view = {};
+    LifetimeId lifetime;
+    const bool valid = RenderTargetResolve(target, &view, &lifetime);
+
+    if (auto* cmd = CommandListRecord<CmdDataSetRenderTarget>(commandList))
+    {
+        cmd->Target = view;
+        if (valid) {
+            CommandListReference(commandList, lifetime);
+        }
     }
 }
 

@@ -15,6 +15,7 @@ PJD_DECLARE_POOL(Buffer);
 PJD_DECLARE_POOL(Mesh);
 PJD_DECLARE_POOL(InputLayout);
 PJD_DECLARE_POOL(Pipeline);
+PJD_DECLARE_POOL(RenderTarget);
 
 // buffer resource API
 BufferHandle BufferCreate(Lifetime lifetime, size_t size, const void* initialData = NULL);
@@ -29,5 +30,9 @@ const struct InputLayout* InputLayoutResolve(InputLayoutHandle layout);
 // pipeline API
 PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc);
 const struct Pipeline* PipelineResolve(PipelineHandle pipeline, LifetimeId* lifetime);
+
+// rendertarget API
+RenderTargetHandle RenderTargetCreate(Lifetime lifetime, const RenderTargetDesc& desc);
+bool RenderTargetGetSize(RenderTargetHandle renderTarget, uint32_t* width, uint32_t* height);
 
 #endif // PJD_RENDERER_RESOURCES_H

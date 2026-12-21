@@ -34,4 +34,6 @@ void ResourcesNotUse(LifetimeId, FenceValue fence);
 
 void ResourcesBeginFrame();
 
+bool RenderTargetResolve(RenderTargetHandle target, struct RenderTargetView* view, LifetimeId* lifetime);
+
 #endif // PJD_RENDERER_RESOURCES_INTERNAL_H

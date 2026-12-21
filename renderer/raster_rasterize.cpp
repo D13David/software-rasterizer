@@ -11,8 +11,6 @@
 
 #define HIZ_EPSILON 1e-5f
 
-float TileZMax[MAX_TILES];
-
 #if DEBUG_TILE_CLASSIFICATION
 static uint8_t Coverage[MAX_TILES];
 static void ResetCoverageBuffer()
@@ -135,7 +133,7 @@ static PJD_INLINE rgba8 ShadePixel(const DrawCallState* state, float mipLevel, c
 
 static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMask, const int writeIndex[4], float mipLevel, const Interpolants interpolants[4] DEBUG_VIEW_ONLY_ARG(DebugParams params), int bufferOffset = 0)
 {
-    float* depthBuffer = (float*)Ctx.Out.DB;
+    float* depthBuffer = (float*)Ctx.Target.Depth;
 
     for (int i = 0; i < 4; ++i)
     {
@@ -203,7 +201,7 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
     const float tw2 = (float)(state->Texture.Width * state->Texture.Width);
     const float th2 = (float)(state->Texture.Height * state->Texture.Height);
 
-    const float* depthBuffer = (const float*)Ctx.Out.DB;
+    const float* depthBuffer = (const float*)Ctx.Target.Depth;
 
 #if PJD_USE_RENDER_STATS
     int quadsDepthRejected = 0;
@@ -385,7 +383,8 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
     float minZ, maxZ;
     TriangleZRange(setup, planes->Z, bounds, &minZ, &maxZ);
 
-    if (minZ > TileZMax[tileIndex] + HIZ_EPSILON)
+    float* tileZMax = Ctx.Target.TileZMax;
+    if (minZ > tileZMax[tileIndex] + HIZ_EPSILON)
     {
         RENDER_STATS_ADD(TilesHiZCulled, 1);
         return;
@@ -405,7 +404,7 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
 
 #if !ENABLE_CHECKERBOARD_RENDERING
         if (state->DepthWriteEnabled && !state->ShaderCanDiscard) {
-            TileZMax[tileIndex] = min(TileZMax[tileIndex], maxZ);
+            tileZMax[tileIndex] = min(tileZMax[tileIndex], maxZ);
         }
 #endif
     }

@@ -21,5 +21,6 @@ void CmdSetTexture(CommandList* commandList, TextureHandle texture);
 void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline);
 void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel);
 void CmdResolve(CommandList* commandList);
+void CmdSetRenderTarget(CommandList* commandList, RenderTargetHandle target);
 
 #endif // PJD_RENDERER_COMMANDLIST_H

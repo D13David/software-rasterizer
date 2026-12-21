@@ -31,8 +31,8 @@
 #   error "nope"
 #endif
 
-#define PJD_FB_WIDTH    Ctx.Out.Width
-#define PJD_FB_HEIGHT   Ctx.Out.Height
+#define PJD_FB_WIDTH    Ctx.Target.Width
+#define PJD_FB_HEIGHT   Ctx.Target.Height
 
 #if ENABLE_TILED_FRAMEBUFFER_LAYOUT
 #define TILE_WIDTH          16
@@ -56,7 +56,7 @@
 #define ROUND_UP_DIV_INT(x, y) (((x) + (y)-1) / (y))
 
 // micro tile definition
-#define MAX_TILES           (ROUND_UP_DIV_INT(1920, TILE_WIDTH) * ROUND_UP_DIV_INT(1080, TILE_HEIGHT))
+#define MAX_TILES           (ROUND_UP_DIV_INT(MAX_RENDER_TARGET_WIDTH, TILE_WIDTH) * ROUND_UP_DIV_INT(MAX_RENDER_TARGET_HEIGHT, TILE_HEIGHT))
 #define TILE_COUNT_X        ROUND_UP_DIV_INT(PJD_FB_WIDTH, TILE_WIDTH)
 #define TILE_COUNT_Y        ROUND_UP_DIV_INT(PJD_FB_HEIGHT, TILE_HEIGHT)
 
@@ -70,7 +70,7 @@
 #define MACRO_TILE_SIZE_IN_TILES 8
 #define MACRO_TILE_WIDTH    (TILE_WIDTH * MACRO_TILE_SIZE_IN_TILES)
 #define MACRO_TILE_HEIGHT   (TILE_HEIGHT * MACRO_TILE_SIZE_IN_TILES)
-#define MAX_MACRO_TILES     (ROUND_UP_DIV_INT(1920, MACRO_TILE_WIDTH) * ROUND_UP_DIV_INT(1080, MACRO_TILE_HEIGHT))
+#define MAX_MACRO_TILES     (ROUND_UP_DIV_INT(MAX_RENDER_TARGET_WIDTH, MACRO_TILE_WIDTH) * ROUND_UP_DIV_INT(MAX_RENDER_TARGET_HEIGHT, MACRO_TILE_HEIGHT))
 #define MACRO_TILE_COUNT_X  ROUND_UP_DIV_INT(PJD_FB_WIDTH, MACRO_TILE_WIDTH)
 #define MACRO_TILE_COUNT_Y  ROUND_UP_DIV_INT(PJD_FB_HEIGHT, MACRO_TILE_HEIGHT)
 
@@ -90,15 +90,18 @@ struct TextureView
     size_t*     MipOffsets;
 };
 
+struct RenderTargetView
+{
+    int         Width;
+    int         Height;
+    uint32_t*   Color;
+    float*      Depth;
+    float*      TileZMax;
+};
+
 struct RasterContext
 {
-    struct {
-        int         Width;
-        int         Height;
-        void* CB;
-        void* DB;
-    } Out;
-    
+    RenderTargetView Target;
 #if PJD_DEBUG_VIEW_ENABLED
     DebugMode       DebugMode;
 #endif
@@ -272,12 +275,16 @@ extern struct ThreadPool*    ThreadPool;
 extern RasterContext         Ctx;
 extern struct ExportBuffer*  ExportBuffer;
 extern ScreenTile            TileBins[MAX_TILES];
-extern float                 TileZMax[MAX_TILES];
 extern vec2i                 TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
 extern int                   CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
 extern DrawCallState         DrawStates[MAX_DRAWS_PER_FLUSH];
 
 extern PJD_THREAD_LOCAL const DrawCallState* CurrentDrawState;
+
+static PJD_INLINE int RenderTargetTileCount(int width, int height)
+{
+    return ((width + TILE_WIDTH - 1) / TILE_WIDTH) * ((height + TILE_HEIGHT - 1) / TILE_HEIGHT);
+}
 
 static PJD_INLINE int Edge(int x0, int y0, int x1, int y1, int x, int y)
 {

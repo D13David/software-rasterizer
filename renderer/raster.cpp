@@ -16,6 +16,12 @@
 #define EXPORT_BUFFER_MAX_REGIONS (EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8))
 #define THREAD_POOL_MAX_JOBS (1024 * 32)
 
+#if !ENABLE_TILED_FRAMEBUFFER_LAYOUT
+#   error "render targets are tiled"
+#endif
+
+static_assert(MAX_RENDER_TARGET_WIDTH* SUBPIXEL_SCALE <= INT16_MAX && MAX_RENDER_TARGET_HEIGHT * SUBPIXEL_SCALE <= INT16_MAX, "screen positions are 16 bit fixed point");
+
 RasterContext       Ctx;
 ThreadPoolHandle    ThreadPool;
 vec2i               TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
@@ -24,9 +30,14 @@ int                 CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
 DrawCallState       DrawStates[MAX_DRAWS_PER_FLUSH];
 PJD_THREAD_LOCAL const DrawCallState* CurrentDrawState;
 
-static uint32_t*    ColorBuffer[2];
-static float*       DepthBuffer;
-static int          Frame;
+static uint32_t*    SwapChainBuffers[MAX_SWAPCHAIN_BUFFERS];
+static int          SwapChainHeight;
+static int          SwapChainWidth;
+static int          SwapChainBufferCount;
+
+static uint32_t*    FrameBuffer;
+
+static const uint32_t* PresentBuffer;
 
 static uint32_t     NumPendingDraws;
 static bool         PendingWireframe;
@@ -66,10 +77,9 @@ static int NumWorkerThreads()
 #endif
 }
 
-static size_t FrameBufferMemorySize()
+static size_t SwapchainMemorySize()
 {
-    return 2 * ArenaPushSize(FRAME_BUFFER_PIXEL_COUNT * sizeof(uint32_t), 64)
-        + ArenaPushSize(FRAME_BUFFER_PIXEL_COUNT * sizeof(float), 64);
+    return SwapChainBufferCount * ArenaPushSize((size_t)SwapChainWidth * SwapChainHeight * sizeof(uint32_t), 64);
 }
 
 // this holds every subsystem that whats to consume space with arena allocator in persistence memory
@@ -77,7 +87,7 @@ static size_t EnginePersistenceMemorySize(int numThreads)
 {
     return BinningMemorySize()
         + ExportBufferMemorySize(EXPORT_BUFFER_SIZE, EXPORT_BUFFER_MAX_REGIONS)
-        + FrameBufferMemorySize()
+        + SwapchainMemorySize()
         + ThreadPoolMemorySize(numThreads, THREAD_POOL_MAX_JOBS)
         + ArenaPushSize(EXPORT_BUFFER_MAX_REGIONS * sizeof(ExportSpan))
         + TexturesBuiltinMemorySize();
@@ -85,25 +95,23 @@ static size_t EnginePersistenceMemorySize(int numThreads)
 
 void RasterizerInitialize(const RasterizerDesc& init)
 {
-    assert(init.FrameBufferPtr != NULL);
+    const SwapChainDesc& swapChain = init.SwapChain;
+    CHECKED(swapChain.Width > 0 && swapChain.Width <= MAX_RENDER_TARGET_WIDTH);
+    CHECKED(swapChain.Height > 0 && swapChain.Height <= MAX_RENDER_TARGET_HEIGHT);
+    CHECKED(swapChain.BufferCount <= MAX_SWAPCHAIN_BUFFERS);
 
-    Ctx.Out = {
-        .Width = (int)init.BufferDesc.Width,
-        .Height = (int)init.BufferDesc.Height,
-        .CB = init.FrameBufferPtr,
-        .DB = NULL
-    };
+    SwapChainWidth = (int)swapChain.Width;
+    SwapChainHeight = (int)swapChain.Height;
+    SwapChainBufferCount = swapChain.BufferCount != 0 ? (int)swapChain.BufferCount : 2;
+    FrameBuffer = NULL;
+    PresentBuffer = NULL;
+
+    Ctx.Target = {};
 
 #if PJD_DEBUG_VIEW_ENABLED
     RequestedDebugMode = DebugMode::NONE;
 #endif
     WireframeOverlay = false;
-
-    for (float& zmax : TileZMax) {
-        zmax = FLT_MAX;
-    }
-
-    assert(Ctx.Out.Width * SUBPIXEL_SCALE <= INT16_MAX && Ctx.Out.Height * SUBPIXEL_SCALE <= INT16_MAX);
 
     const int numThreads = NumWorkerThreads();
 
@@ -128,15 +136,13 @@ void RasterizerInitialize(const RasterizerDesc& init)
     assert(Batch.Spans != NULL);
     TransformedChunks = 0;
 
-    Frame = 0;
-    for (int i = 0; i < 2; ++i) {
-        ColorBuffer[i] = ArenaPushArray<uint32_t>(persistentMemory, FRAME_BUFFER_PIXEL_COUNT, 64);
-        assert(ColorBuffer[i] != NULL);
+    for (int i = 0; i < SwapChainBufferCount; ++i) 
+    {
+        const size_t numPixels = (int)SwapChainWidth * SwapChainHeight;
+        SwapChainBuffers[i] = ArenaPushArray<uint32_t>(persistentMemory, numPixels, 64);
+        CHECKED(SwapChainBuffers[i] != NULL);
+        memset(SwapChainBuffers[i], 0, numPixels * sizeof(uint32_t));
     }
-
-    DepthBuffer = ArenaPushArray<float>(persistentMemory, FRAME_BUFFER_PIXEL_COUNT, 64);
-    assert(DepthBuffer != NULL);
-    Ctx.Out.DB = DepthBuffer;
 
     for (int i = 0; i < TILE_WIDTH * TILE_HEIGHT; ++i) {
         MortonDecode6Bit(i, &TileIndexToCoord[i][0], &TileIndexToCoord[i][1]);
@@ -158,7 +164,7 @@ void RasterizerInitialize(const RasterizerDesc& init)
     FlushInProgress = false;
     IsExecuting = false;
 
-    RenderThreadStart();
+    RenderThreadStart(SwapChainBufferCount);
 }
 
 void RasterizerDestroy()
@@ -170,9 +176,6 @@ void RasterizerDestroy()
 
     ExportBufferDestroy(ExportBuffer);
     ExportBuffer = NULL;
-
-    ColorBuffer[0] = ColorBuffer[1] = NULL;
-    DepthBuffer = NULL;
 
     ResourcesDestroy();
 }
@@ -204,48 +207,93 @@ ExecuteSettings RasterGetExecuteSettings()
     return settings;
 }
 
-void GetViewport(uint32_t* width, uint32_t* height)
+void GetSwapchainSize(uint32_t* width, uint32_t* height)
 {
     assert(width && height);
-    *width = Ctx.Out.Width;
-    *height = Ctx.Out.Height;
+    *width = (uint32_t)Ctx.Target.Width;
+    *height = (uint32_t)Ctx.Target.Height;
+}
+
+const void* PresentBegin()
+{
+    const uint32_t frame = RenderThreadPresentBegin();
+    if (frame == UINT32_MAX) {
+        return NULL;
+    }
+
+    PresentBuffer = SwapChainBuffers[frame % SwapChainBufferCount];
+    return PresentBuffer;
+}
+
+void PresentEnd()
+{
+    PresentBuffer = NULL;
+    RenderThreadPresentEnd();
 }
 
 //-----------------------------------------------------------------------------
 // Backend
 //-----------------------------------------------------------------------------
+static bool HasRenderTarget()
+{
+    return Ctx.Target.Color != NULL;
+}
+
+static uint32_t* AcquireFrameBuffer()
+{
+    if (FrameBuffer == NULL) {
+        FrameBuffer = SwapChainBuffers[RenderThreadAcquireFrameBuffer()];
+    }
+    return FrameBuffer;
+}
+
+static void ExecuteSetRenderTarget(const RenderTargetView& target)
+{
+    if (target.Color != Ctx.Target.Color && NumPendingDraws > 0) {
+        FlushPendingDraws(true);
+    }
+    Ctx.Target = target;
+}
+
 static void ExecuteClear(rgba8 color)
 {
+    if (!HasRenderTarget()) {
+        return;
+    }
+
     FlushPendingDraws(true);
 
     PROFILE_AUTO("Frame Buffer Clear");
 
-    int bufferSize = FRAME_BUFFER_PIXEL_COUNT;
+    const int numTiles = RenderTargetTileCount(Ctx.Target.Width, Ctx.Target.Height);
+    const int bufferSize = numTiles * TILE_WIDTH * TILE_HEIGHT;
 
-    rgba8* colorBuffer = (rgba8*)ColorBuffer[Frame];
-
+    rgba8* colorBuffer = (rgba8*)Ctx.Target.Color;
     for (int i = 0; i < bufferSize; ++i) {
         colorBuffer[i] = color;
     } 
 
-    float* depthBuffer = (float*)Ctx.Out.DB;
+    float* depthBuffer = (float*)Ctx.Target.Depth;
     for (int i = 0; i < bufferSize; ++i) {
         depthBuffer[i] = 1.0f;
     }
 
-    for (float& zmax : TileZMax) {
-        zmax = 1.0f;
+    for (int i = 0; i < numTiles; ++i) {
+        Ctx.Target.TileZMax[i] = 1.0f;
     }
 }
 
 void WriteFramebufferDirect(int offset, rgba8 color)
 {
     assert(offset < FRAME_BUFFER_PIXEL_COUNT);
-    ((rgba8*)ColorBuffer[Frame])[offset] = color;
+    ((rgba8*)Ctx.Target.Color)[offset] = color;
 }
 
 void DrawPixel(int x, int y, rgba8 color)
 {
+    if (x < 0 || x >= PJD_FB_WIDTH || y < 0 || y >= PJD_FB_HEIGHT) {
+        return;
+    }
     assert(x < PJD_FB_WIDTH && y < PJD_FB_HEIGHT);
 #if ENABLE_TILED_FRAMEBUFFER_LAYOUT
     int tx = x / TILE_WIDTH;
@@ -259,8 +307,10 @@ void DrawPixel(int x, int y, rgba8 color)
 
 void DrawPixelToScreen(int x, int y, rgba8 color)
 {
-    assert(x < PJD_FB_WIDTH && y < PJD_FB_HEIGHT);
-    ((rgba8*)Ctx.Out.CB)[y*PJD_FB_WIDTH+x] = color;
+    if (x < 0 || x >= SwapChainWidth || y < 0 || y >= SwapChainHeight) {
+        return;
+    }
+    ((rgba8*)AcquireFrameBuffer())[y*PJD_FB_WIDTH+x] = color;
 }
 
 rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel)
@@ -481,6 +531,7 @@ void BeginFrame()
 
 void ExecuteFrameBegin()
 {
+    FrameBuffer = NULL;
     ExportBufferPublishStats(ExportBuffer);
 
 #if PJD_USE_RENDER_STATS
@@ -491,7 +542,7 @@ void ExecuteFrameBegin()
 static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
 {
     const Pipeline* pipeline = ExecPipeline;
-    if (pipeline == NULL) {
+    if (pipeline == NULL || !HasRenderTarget()) {
         return;
     }
 
@@ -535,17 +586,32 @@ static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
     }
 }
 
-static void ResolveTiledFrameBuffer(size_t id, int startTile, int endTile, void* context)
+struct ResolveContext
 {
+    uint32_t* Dest;
+    int       Width;
+    int       Height;
+};
+
+static void ResolveTiles(size_t id, int startTile, int endTile, void* context)
+{
+    const ResolveContext* resolve = (const ResolveContext*)context;
     const int PixelsPerTile = TILE_WIDTH * TILE_HEIGHT;
 
-    rgba8* outCB = (rgba8*)Ctx.Out.CB;
-    const uint32_t* TileBuffer = ColorBuffer[Frame] + startTile * PixelsPerTile;
+    const int width = min(PJD_FB_WIDTH, resolve->Width);
+    const int height = min(PJD_FB_HEIGHT, resolve->Height);
+    const uint32_t* TileBuffer = Ctx.Target.Color + startTile * PixelsPerTile;
     
-    for (int tileIndex = startTile; tileIndex < endTile; ++tileIndex)
+    for (int tileIndex = startTile; tileIndex < endTile; ++tileIndex, TileBuffer += PixelsPerTile)
     {
         int tileOriginX = (tileIndex % TILE_COUNT_X) * TILE_WIDTH;
         int tileOriginY = (tileIndex / TILE_COUNT_X) * TILE_HEIGHT;
+
+        int tileHeight = min(tileOriginY + TILE_HEIGHT, height) - tileOriginY;
+        int tileWidth = min(tileOriginX + TILE_WIDTH, width) - tileOriginX;
+        if (tileWidth <= 0 || tileHeight <= 0) {
+            continue;
+        }
 
         uint32_t scratch[TILE_WIDTH * TILE_HEIGHT];
 
@@ -556,22 +622,28 @@ static void ResolveTiledFrameBuffer(size_t id, int startTile, int endTile, void*
             scratch[y * TILE_WIDTH + x] = TileBuffer[pos];
         }
 
-        int tileHeight = min(tileOriginY + TILE_HEIGHT, PJD_FB_HEIGHT) - tileOriginY;
-        int tileWidth = min(tileOriginX + TILE_WIDTH, PJD_FB_WIDTH) - tileOriginX;
         for (int y = 0; y < tileHeight; ++y)
         {
             memcpy(
-                &outCB[(tileOriginY + y) * PJD_FB_WIDTH + tileOriginX],
+                &resolve->Dest[(tileOriginY + y) * resolve->Width + tileOriginX],
                 &scratch[y * TILE_WIDTH],
                 tileWidth * sizeof(uint32_t));
         }
-
-        TileBuffer += PixelsPerTile;
     }
+}
+
+static void ResolveTo(uint32_t* dest, int width, int height)
+{
+    ResolveContext context = { dest, width,height };
+    ParallelFor(ThreadPool, 0, TILE_COUNT_X * TILE_COUNT_Y, 8, ResolveTiles, true, &context);
 }
 
 static void ExecuteResolveFrameBuffer()
 {
+    if (!HasRenderTarget()) {
+        return;
+    }
+
     FlushPendingDraws(false);
 
     PROFILE_AUTO("Resolve");
@@ -590,38 +662,13 @@ static void ExecuteResolveFrameBuffer()
         {
             const float zf = 1000.0f;
             const float zn = 10.0f;
-            float z = (zn * zf) / (zf - ((float*)Ctx.Out.DB)[i] * (zf - zn));
-            ColorBuffer[Frame][i] = COLOR(Saturate(z / zf), 0, 0);
+            float z = (zn * zf) / (zf - ((float*)Ctx.Target.Depth)[i] * (zf - zn));
+            Ctx.Target.Color[i] = COLOR(Saturate(z / zf), 0, 0);
         }
     }
 #endif
 
-    RenderThreadAcquireFrameBuffer();
-
-    rgba8* outCB = (rgba8*)Ctx.Out.CB;
-#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
-    ParallelFor(ThreadPool, 0, TILE_COUNT_X*TILE_COUNT_Y, 8, ResolveTiledFrameBuffer, true, NULL);
-#elif ENABLE_CHECKERBOARD_RENDERING
-    Frame = 1 - Frame;
-    int width = Ctx.Out.Width;
-    int height = Ctx.Out.Height;
-
-    for (int y = 0; y < height; y += 2)
-    {
-        int yIndex0 = y * width;
-        int yIndex1 = (y + 1) * width;
-
-        for (int x = 0; x < width; x += 2)
-        {
-            outCB[yIndex0 + x] = ColorBuffer[0][yIndex0 + x];
-            outCB[yIndex0 + x + 1] = ColorBuffer[1][yIndex0 + x + 1];
-            outCB[yIndex1 + x] = ColorBuffer[1][yIndex1 + x];
-            outCB[yIndex1 + x + 1] = ColorBuffer[0][yIndex1 + x + 1];
-        }
-    }
-#else
-    memcpy(outCB, ColorBuffer[Frame], PJD_FB_WIDTH * PJD_FB_HEIGHT * sizeof(uint32_t));
-#endif
+    ResolveTo(AcquireFrameBuffer(), SwapChainWidth, SwapChainHeight);
 
     ExportBufferReset(ExportBuffer, true);
 }
@@ -670,6 +717,7 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
     ExecPipeline = NULL;
     ExecTexture = CheckerboardView;
     Exec2DTarget = Target2D::SCREEN;
+    Ctx.Target = {};
 
     const uint8_t* ptr = list->Base;
     const uint8_t* end = list->Base + endOffset;
@@ -695,6 +743,9 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
             break;
         case CmdType::RESOLVE:
             ExecuteResolveFrameBuffer();
+            break;
+        case CmdType::SETRENDERTARGET:
+            ExecuteSetRenderTarget(((const CmdDataSetRenderTarget*)ptr)->Target);
             break;
         case CmdType::SET2DTARGET:
             Exec2DTarget = ((const CmdDataSet2DTarget*)ptr)->Target;
@@ -733,6 +784,8 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
 
 void SaveScreenshot(const char* filename)
 {
-    assert(RenderThreadIsPresenting() && "SaveScreenshot outside of PresentBegin and PresentEnd");
-    ImageWriteTga(filename, PJD_FB_WIDTH, PJD_FB_HEIGHT, (uint8_t*)Ctx.Out.CB);
+    assert(PresentBuffer != NULL && "SaveScreenshot outside of PresentBegin and PresentEnd");
+    if (PresentBuffer != NULL) {
+        ImageWriteTga(filename, SwapChainWidth, SwapChainHeight, (uint8_t*)PresentBuffer);
+    }
 }

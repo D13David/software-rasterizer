@@ -13,6 +13,8 @@
 
 #define BUFFER_ALIGNMENT 64
 
+#define MAX_RENDER_TARGETS 64
+
 struct BufferSlot
 {
     void*      Data;
@@ -32,9 +34,16 @@ struct PipelineSlot
     LifetimeId Lifetime;
 };
 
+struct RenderTargetSlot
+{
+    RenderTargetView View;
+    LifetimeId       Lifetime;
+};
+
 PJD_DEFINE_POOL(Buffer, MAX_BUFFERS);
 PJD_DEFINE_POOL(InputLayout, MAX_INPUT_LAYOUTS);
 PJD_DEFINE_POOL(Pipeline, MAX_PIPELINES);
+PJD_DEFINE_POOL(RenderTarget, MAX_RENDER_TARGETS);
 
 static Arena LifetimeMemory[LIFETIME_ID_COUNT];
 static Arena ScratchMemory;
@@ -55,6 +64,7 @@ static void ResetResourcePools()
     TexturePoolReset();
     MeshPoolReset();
     PipelinePoolReset();
+    RenderTargetPoolReset();
 }
 
 static void ReleaseResourcePools(LifetimeId lifetime)
@@ -64,6 +74,7 @@ static void ReleaseResourcePools(LifetimeId lifetime)
     BufferPoolReleaseLifetime(lifetime);
     InputLayoutPoolReleaseLifetime(lifetime);
     PipelinePoolReleaseLifetime(lifetime);
+    RenderTargetPoolReleaseLifetime(lifetime);
 }
 
 bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize)
@@ -344,4 +355,84 @@ const struct Pipeline* PipelineResolve(PipelineHandle pipeline, LifetimeId* life
     }
 
     return NULL;
+}
+
+// ----------------------------------------------------------------------------
+// Render Targets
+// ----------------------------------------------------------------------------
+RenderTargetHandle RenderTargetCreate(Lifetime lifetime, const RenderTargetDesc& desc)
+{
+    if (desc.Width == 0 || desc.Height == 0 || desc.Width > MAX_RENDER_TARGET_WIDTH || desc.Height > MAX_RENDER_TARGET_HEIGHT)
+    {
+        Trace("render target size %ux%u not supported\n", desc.Width, desc.Height);
+        return RenderTargetHandle::INVALID;
+    }
+
+    const int numTiles = RenderTargetTileCount((int)desc.Width, (int)desc.Height);
+    const size_t numPixels = (size_t)numTiles * TILE_WIDTH * TILE_HEIGHT;
+
+    Arena* allocator = ResourcesGetMemory(lifetime);
+    size_t mark = ArenaMark(allocator);
+
+    RenderTargetView view =
+    {
+        .Width = (int)desc.Width,
+        .Height = (int)desc.Height,
+        .Color = ArenaPushArray<uint32_t>(allocator, numPixels, 64),
+        .Depth = ArenaPushArray<float>(allocator, numPixels, 64),
+        .TileZMax = ArenaPushArray<float>(allocator, numTiles, 64)
+    };
+    if (view.Color == NULL || view.Depth == NULL || view.TileZMax == NULL)
+    {
+        ArenaPopTo(allocator, mark);
+        return RenderTargetHandle::INVALID;
+    }
+
+    RenderTargetSlot* slot;
+    RenderTargetHandle handle = RenderTargetPool.Allocate(&slot);
+    if (handle == RenderTargetHandle::INVALID)
+    {
+        Trace("render target pool full (%d render targets)\n", MAX_RENDER_TARGETS);
+        ArenaPopTo(allocator, mark);
+        return handle;
+    }
+
+    memset(view.Color, 0, numPixels * sizeof(uint32_t));
+    for (size_t i = 0; i < numPixels; ++i) {
+        view.Depth[i] = 1.0f;
+    }
+    for (size_t i = 0; i < numTiles; ++i) {
+        view.TileZMax[i] = 1.0f;
+    }
+
+    slot->View = view;
+    slot->Lifetime = ResourcesGetLifetimeId(lifetime);
+
+    return handle;
+}
+
+bool RenderTargetGetSize(RenderTargetHandle renderTarget, uint32_t* width, uint32_t* height)
+{
+    const RenderTargetSlot* slot = RenderTargetPool.Get(renderTarget);
+    if (slot == NULL) {
+        return false;
+    }
+
+    *width = slot->View.Width;
+    *height = slot->View.Height;
+
+    return true;
+}
+
+bool RenderTargetResolve(RenderTargetHandle renderTarget, RenderTargetView* view, LifetimeId* lifetime)
+{
+    const RenderTargetSlot* slot = RenderTargetPool.Get(renderTarget);
+    if (slot == NULL) {
+        return false;
+    }
+
+    *view = slot->View;
+    *lifetime = slot->Lifetime;
+
+    return true;
 }

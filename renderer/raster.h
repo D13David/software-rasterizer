@@ -10,10 +10,10 @@
 void RasterizerInitialize(const RasterizerDesc& init);
 void RasterizerDestroy();
 
-void GetViewport(uint32_t* width, uint32_t* height);
+void GetSwapchainSize(uint32_t* width, uint32_t* height);
 
 void BeginFrame();
-void PresentBegin();
+const void* PresentBegin();
 void PresentEnd();
 
 void FlushDraws();

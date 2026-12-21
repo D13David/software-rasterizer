@@ -10,17 +10,24 @@ PJD_DEFINE_HANDLE(Buffer)
 PJD_DEFINE_HANDLE(Mesh)
 PJD_DEFINE_HANDLE(InputLayout);
 PJD_DEFINE_HANDLE(Pipeline);
+PJD_DEFINE_HANDLE(RenderTarget);
 
-#define MAX_INPUT_ELEMENTS 8
+#define MAX_INPUT_ELEMENTS          8
+
+#define MAX_RENDER_TARGET_WIDTH     1920
+#define MAX_RENDER_TARGET_HEIGHT    1080
+
+#define MAX_SWAPCHAIN_BUFFERS       3
 
 typedef uint8_t LifetimeId;
 
 typedef uint64_t FenceValue;
 
-struct ModeDesc
+struct SwapChainDesc
 {
     uint32_t    Width;
     uint32_t    Height;
+    uint32_t    BufferCount;
 };
 
 enum class Lifetime : uint8_t
@@ -41,9 +48,14 @@ struct MemoryDesc
 
 struct RasterizerDesc
 {
-    ModeDesc    BufferDesc;
-    void*       FrameBufferPtr;
-    MemoryDesc  Memory;
+    SwapChainDesc SwapChain;
+    MemoryDesc    Memory;
+};
+
+struct RenderTargetDesc
+{
+    uint32_t Width;
+    uint32_t Height;
 };
 
 enum class InputElementFormat

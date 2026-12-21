@@ -48,6 +48,8 @@ struct RenderThreadContext
     uint32_t             BackendFrame;
     bool                 BackendFrameAcquired;
 
+    uint32_t             BufferCount;
+
     // shared scheduling state
     bool                 DrainRequested;
     bool                 Stopping;
@@ -166,9 +168,12 @@ static DWORD WINAPI RenderThreadProc(LPVOID)
     }
 }
 
-void RenderThreadStart()
+void RenderThreadStart(int bufferCount)
 {
+    assert(bufferCount > 0);
     assert(Context.Thread == NULL);
+
+    Context.BufferCount = (uint32_t)bufferCount;
 
     InitializeCriticalSection(&Context.Lock);
     InitializeConditionVariable(&Context.Changed);
@@ -394,7 +399,7 @@ void WaitIdle()
     }
 }
 
-void PresentBegin()
+uint32_t RenderThreadPresentBegin()
 {
     FenceValue fence = 0;
     uint32_t frame = 0;
@@ -404,7 +409,7 @@ void PresentBegin()
         assert(!Context.InPresent && "PresentBegin called twice");
 
         if (Context.InPresent) {
-            return;
+            return UINT32_MAX;
         }
 
         frame = Context.PresentedFrame + 1;
@@ -413,7 +418,7 @@ void PresentBegin()
                "Every begun frame must be presented");
 
         if (frame > Context.MainFrame) {
-            return;
+            return UINT32_MAX;
         }
 
         Context.InPresent = true;
@@ -428,9 +433,11 @@ void PresentBegin()
     }
 
     FenceWait(fence);
+
+    return frame;
 }
 
-void PresentEnd()
+void RenderThreadPresentEnd()
 {
     LOCK_CONTEXT
     {
@@ -454,20 +461,20 @@ bool RenderThreadIsPresenting()
     }
 }
 
-void RenderThreadAcquireFrameBuffer()
+uint32_t RenderThreadAcquireFrameBuffer()
 {
     assert(GetCurrentThreadId() == Context.ThreadId);
 
-    if (Context.BackendFrameAcquired) {
-        return;
-    }
-
-    LOCK_CONTEXT
+    if (!Context.BackendFrameAcquired)
     {
-        while (Context.PresentedFrame + 1 < Context.BackendFrame && !Context.DrainRequested && !Context.Stopping) {
-            SleepConditionVariableCS(&Context.Changed, &Context.Lock, INFINITE);
+        LOCK_CONTEXT
+        {
+            while (Context.PresentedFrame + Context.BufferCount < Context.BackendFrame && !Context.DrainRequested && !Context.Stopping) {
+                SleepConditionVariableCS(&Context.Changed, &Context.Lock, INFINITE);
+            }
         }
-    }
 
-    Context.BackendFrameAcquired = true;
+        Context.BackendFrameAcquired = true;
+    }
+    return Context.BackendFrame % Context.BufferCount;
 }

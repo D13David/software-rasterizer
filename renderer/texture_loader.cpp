@@ -188,7 +188,12 @@ static bool GenerateMipMaps(Arena* allocator, uint8_t* data, TextureView& textur
     int w = texture.Width;
     int h = texture.Height;
 
-    memcpy(buffer, data, w * h * 4);
+    if (data != NULL) {
+        memcpy(buffer, data, w * h * 4);
+    }
+    else {
+        memset(buffer, 0, w * h * 4);
+    }
     texture.MipOffsets[0] = 0;
 
     uint8_t* prevMipMap = buffer;
@@ -244,6 +249,14 @@ static TextureHandle CreateCheckerboard(Lifetime lifetime, int width, int height
 TextureHandle TextureGetCheckerboard()
 {
     return Checkerboard;
+}
+
+TextureHandle TextureCreate(Lifetime lifetime, int width, int height)
+{
+    if (width <= 0 || height <= 0) {
+        return TextureHandle::INVALID;
+    }
+    return TextureCreateFromMemory(lifetime, NULL, width, height, false);
 }
 
 TextureHandle TextureCreateColor(Lifetime lifetime, rgba8 color)

@@ -5,6 +5,7 @@
 #include "math/mathlib.h"
 
 TextureHandle TextureGetCheckerboard();
+TextureHandle TextureCreate(Lifetime lifetime, int width, int height);
 TextureHandle TextureCreateColor(Lifetime lifetime, rgba8 color);
 TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int width, int height, bool generateMips = true);
 TextureHandle TextureLoadFromFile(Lifetime lifetime, const char* path);

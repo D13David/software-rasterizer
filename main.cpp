@@ -41,6 +41,7 @@ static ULONGLONG LastTime;
 static char ApplicationDataPath[MAX_PATH];
 
 static void CaptureScreenshot();
+static bool PresentToWindow(const void* image);
 
 typedef struct Command
 {
@@ -77,7 +78,12 @@ static void HandleUserInput()
 
 int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmdshow)
 {
-    uint8_t* frameBuffer = Thirteen::Init(PJD_FB_WIDTH, PJD_FB_HEIGHT, PJD_FULL_SCREEN);
+    if (Thirteen::Init(PJD_FB_WIDTH, PJD_FB_HEIGHT, PJD_FULL_SCREEN) == NULL) 
+    {
+        MessageBoxA(NULL, "Failed to create the engine window", "Error", MB_OK | MB_ICONERROR);
+        return 0;
+    }
+
     Thirteen::SetVSync(false);
 
     ProfilerInitialize();
@@ -91,12 +97,19 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
     }
 
     RasterizerInitialize({
-            .BufferDesc = {
+            .SwapChain = {
                 .Width = PJD_FB_WIDTH,
-                .Height = PJD_FB_HEIGHT
+                .Height = PJD_FB_HEIGHT,
+                .BufferCount = 2
             },
-            .FrameBufferPtr = frameBuffer
         });
+
+    RenderTargetHandle sceneTarget = RenderTargetCreate(Lifetime::PERSISTENT, { PJD_FB_WIDTH, PJD_FB_HEIGHT });
+    if (!RenderTargetIsValid(sceneTarget))
+    {
+        MessageBoxA(NULL, "Failed to create render target", "Error", MB_OK | MB_ICONERROR);
+        return 0;
+    }
 
     if (!SceneInitialize()) {
         MessageBox(NULL, L"Failed to load mesh", L"Error", MB_OK | MB_ICONERROR);
@@ -131,6 +144,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
 
         {
             PROFILE_AUTO("Scene Frame Record");
+            CmdSetRenderTarget(cmdBuffer, sceneTarget);
             SceneRenderFrame(cmdBuffer);
             CmdResolve(cmdBuffer);
         }
@@ -139,6 +153,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
 
         {
             PROFILE_AUTO("Scene Overlay 2D");
+            CmdSetRenderTarget(cmdOverlayBuffer, sceneTarget);
             SceneRenderOverlay2D(cmdOverlayBuffer);
         }
 
@@ -182,7 +197,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         {
             PROFILE_AUTO("Present");
 
-            PresentBegin();
+            const void* image = PresentBegin();
 
             if (ScreenshotRequested)
             {
@@ -190,7 +205,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
                 ScreenshotRequested = false;
             }
 
-            const bool running = Thirteen::Render();
+            const bool running = PresentToWindow(image);
 
             PresentEnd();
 
@@ -211,6 +226,18 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
     Thirteen::Shutdown();
 
     return 0;
+}
+
+static bool PresentToWindow(const void* image)
+{
+    uint8_t* windowPixels = Thirteen::Internal::Pixels;
+    if (image != NULL) {
+        Thirteen::Internal::Pixels = (uint8_t*)image;
+    }
+
+    const bool running = Thirteen::Render();
+    Thirteen::Internal::Pixels = windowPixels;
+    return running;
 }
 
 static void CaptureScreenshot()
