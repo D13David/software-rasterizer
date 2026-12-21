@@ -46,6 +46,7 @@ static bool         FlushInProgress;
 static const Pipeline* ExecPipeline;
 static TextureView  ExecTexture;
 static const void*  ExecConstants;
+static float        ExecBlendFactor[4];
 static Target2D     Exec2DTarget;
 static ExecuteSettings ExecSettings;
 static bool         IsExecuting;
@@ -555,6 +556,9 @@ static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
     state.DrawMode = ExecSettings.WireframeOverlay ? DrawMode::WIREFRAME : pipeline->Mode;
     state.DepthWriteEnabled = pipeline->DepthWriteEnabled;
     state.ShaderCanDiscard = pipeline->ShaderCanDiscard;
+    state.OutputMerger = &pipeline->OutputMerger;
+    state.OpaqueOutput = pipeline->OutputMerger.Opaque;
+    memcpy(state.BlendFactor, ExecBlendFactor, sizeof(state.BlendFactor));
 
     const int numPrimitives = cmd->NumPrimitives;
     int first = 0;
@@ -740,6 +744,9 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
     ExecPipeline = NULL;
     ExecTexture = CheckerboardView;
     ExecConstants = NULL;
+    for (float& factor : ExecBlendFactor) {
+        factor = 1.0f;
+    }
     Exec2DTarget = Target2D::SCREEN;
     Ctx.Target = {};
 
@@ -758,6 +765,9 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
             break;
         case CmdType::SETPIPELINE:
             ExecPipeline = ((const CmdDataSetPipeline*)ptr)->Pipeline;
+            break;
+        case CmdType::SETBLENDFACTOR:
+            memcpy(ExecBlendFactor, ((const CmdDataSetBlendFactor*)ptr)->Factor, sizeof(ExecBlendFactor));
             break;
         case CmdType::SETTEXTURE:
             ExecTexture = ((const CmdDataSetTexture*)ptr)->View;

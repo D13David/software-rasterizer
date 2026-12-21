@@ -182,6 +182,19 @@ void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, Buffer
     }
 }
 
+void CmdSetBlendFactor(CommandList* commandList, const float factor[4])
+{
+    if (auto* cmd = CommandListRecord<CmdDataSetBlendFactor>(commandList))
+    {
+        const float one[] = { 1, 1, 1, 1 };
+        const float* rgba = factor != NULL ? factor : one;
+        cmd->Factor[0] = rgba[2];
+        cmd->Factor[1] = rgba[1];
+        cmd->Factor[2] = rgba[0];
+        cmd->Factor[3] = rgba[3];
+    }
+}
+
 void CmdSet2DTarget(CommandList* commandList, Target2D target)
 {
     if (auto* cmd = CommandListRecord<CmdDataSet2DTarget>(commandList)) {

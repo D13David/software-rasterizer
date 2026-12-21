@@ -45,7 +45,7 @@ void aces_filmic(float* color)
     }
 }
 
-static rgba8 ShadePixel(float mipLevel, const Interpolants* interp, bool* discard)
+static rgba8 ShadePixel(float mipLevel, const Interpolants* interp, const void* constants, bool* discard)
 {
     color4 texColor;
 

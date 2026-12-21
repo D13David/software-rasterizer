@@ -109,6 +109,81 @@ struct Interpolants
 
 typedef rgba8(*PS)(float mipLevel, const Interpolants* interp, const void* constants, bool* discard);
 
+enum class BlendFactor : uint8_t
+{
+    ZERO,
+    ONE,
+    SRC_COLOR,
+    INV_SRC_COLOR,
+    SRC_ALPHA,
+    INV_SRC_ALPHA,
+    DEST_ALPHA,
+    INV_DEST_ALPHA,
+    DEST_COLOR,
+    INV_DEST_COLOR,
+    SRC_ALPHA_SAT,
+    BLEND_FACTOR,
+    INV_BLEND_FACTOR
+};
+
+enum class BlendOperation : uint8_t
+{
+    ADD,
+    SUBSTRACT,
+    REV_SUBSTRACT,
+    MIN,
+    MAX
+};
+
+enum class LogicOperation : uint8_t
+{
+    CLEAR,
+    SET,
+    COPY,
+    COPY_INVERTED,
+    NOOP,
+    INVERT,
+    AND,
+    NAND,
+    OR,
+    NOR,
+    XOR,
+    EQUIV,
+    AND_REVERSE,
+    AND_INVERTED,
+    OR_REVERSE,
+    OR_INVERTED
+};
+
+enum ColorWriteEnable : uint8_t
+{
+    COLOR_WRITE_ENABLE_RED   = 1,
+    COLOR_WRITE_ENABLE_GREEN = 2,
+    COLOR_WRITE_ENABLE_BLUE  = 4,
+    COLOR_WRITE_ENABLE_ALPHA = 8,
+    COLOR_WRITE_ENABLE_ALL   = 15
+};
+
+struct RenderTargetBlendDesc
+{
+    bool              BlendEnable = false;
+    bool              LogicOpEnable = false;
+    BlendFactor       SrcBlend = BlendFactor::ONE;
+    BlendFactor       DestBlend = BlendFactor::ZERO;
+    BlendOperation    BlendOp = BlendOperation::ADD;
+    BlendFactor       SrcBlendAlpha = BlendFactor::ONE;
+    BlendFactor       DestBlendAlpha = BlendFactor::ZERO;
+    BlendOperation    BlendOpAlpha = BlendOperation::ADD;
+    LogicOperation    LogicOp = LogicOperation::NOOP;
+    uint8_t           RenderTargetWriteMask = COLOR_WRITE_ENABLE_ALL;
+};
+
+struct BlendDesc
+{
+    bool             AlphaToCoverageEnabled = false;
+    RenderTargetBlendDesc RenderTarget;
+};
+
 struct PipelineDesc
 {
     PS                PixelShader = NULL;
@@ -117,6 +192,7 @@ struct PipelineDesc
     TextureFilter     Filter = TextureFilter::NEAREST;
     DrawMode          Mode = DrawMode::SOLID;
     bool              DepthWrite = false;
+    BlendDesc         BlendState = {};
 };
 
 #endif // PJD_RENDERER_RASTER_TYPES_H

@@ -9,7 +9,7 @@
 #define TEST_SCENE_R2T      5
 
 // change this to change scene
-#define PJD_ACTIVE_SCENE TEST_SCENE_R2T
+#define PJD_ACTIVE_SCENE TEST_SCENE_TR3
 
 extern float DeltaTime;
 extern float SceneTime;

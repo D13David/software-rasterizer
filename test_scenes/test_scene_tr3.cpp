@@ -16,8 +16,8 @@
 #define MAX_TEXTURE_PAGES   32
 #define MAX_TEXTURES        1024*3
 #define MAX_STATIC_OBJECTS  64
-#define MAX_BATCH_INDICES   60000
 #define MAX_BATCH_VERTICES  60000
+#define MAX_ADDITIVE_BATCH_VERTICES 8192
 
 #define FIXED_8_8(value) (((value) >> 8) + (value & 0xff) / 256.0f) 
 #define TO_FIXED_8_8(value) ((int16_t)((value) * 256.0f))
@@ -123,11 +123,20 @@ typedef struct Vertex
 
 typedef struct Batch
 {
-    Vertex      Vertices[MAX_BATCH_VERTICES];
-    uint32_t    Indices[MAX_BATCH_INDICES];
+    Vertex*     Vertices;
+    uint32_t*   Indices;
+    int         Capacity;
     int         NumVertices;
     int         NumIndices;
 } Batch;
+
+enum Tr3BatchType
+{
+    TR3_BATCH_OPAQUE,
+    TR3_BATCH_ALPHA_TEST,
+    TR3_BATCH_ADDITIVE,
+    TR3_BATCH_COUNT
+};
 
 typedef struct DrawInfo
 {
@@ -162,7 +171,11 @@ static uint32_t        NumStaticObjects;
 static Tr3Entity       Entities[NUM_ENTITIES];
 static Tr3StaticObject StaticObjects[MAX_STATIC_OBJECTS];
 
-static Batch        PrimitiveBatches[TRIANGLE_BUCKETS][2];
+static Vertex       SolidBatchVertices[TRIANGLE_BUCKETS][2][MAX_BATCH_VERTICES];
+static uint32_t     SolidBatchIndices[TRIANGLE_BUCKETS][2][MAX_BATCH_VERTICES];
+static Vertex       AdditiveBatchVertices[TRIANGLE_BUCKETS][MAX_ADDITIVE_BATCH_VERTICES];
+static uint32_t     AdditiveBatchIndices[TRIANGLE_BUCKETS][MAX_ADDITIVE_BATCH_VERTICES];
+static Batch        PrimitiveBatches[TRIANGLE_BUCKETS][TR3_BATCH_COUNT];
 
 static vec3         PlayerPos;
 static float        Yaw = DEG2RAD(90.0f);
@@ -191,7 +204,7 @@ InputElementDescriptor VertexLayout[] = {
 const uint32_t VertexLayoutCount = sizeof(VertexLayout) / sizeof(VertexLayout[0]);
 InputLayoutHandle Layout;
 
-enum Tr3Shader { TR3_SHADER_LIT, TR3_SHADER_LIGHTMAP, TR3_SHADER_ALPHA_TEST, TR3_SHADER_COUNT };
+enum Tr3Shader { TR3_SHADER_LIT, TR3_SHADER_LIGHTMAP, TR3_SHADER_ALPHA_TEST, TR3_SHADER_ADDITIVE, TR3_SHADER_COUNT };
 static PipelineHandle Pipelines[TR3_SHADER_COUNT][2];
 
 static void FillEntityDrawInfo(const int16_t* data, DrawInfo* drawInfo);
@@ -498,9 +511,9 @@ static bool LoadTombRaider3Level(const char* path)
     return true;
 }
 
-static rgba8 ShadePixelLM(float mipLevel, const Interpolants* interp, bool* discard);
-static rgba8 ShadePixel(float mipLevel, const Interpolants* interp, bool* discard);
-static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, bool* discard);
+static rgba8 ShadePixelLM(float mipLevel, const Interpolants* interp, const void* constants, bool* discard);
+static rgba8 ShadePixel(float mipLevel, const Interpolants* interp, const void* constants, bool* discard);
+static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, const void* constants, bool* discard);
 
 bool SceneInitialize()
 {
@@ -516,7 +529,17 @@ bool SceneInitialize()
         Pipelines[TR3_SHADER_LIGHTMAP][depthWrite] = PipelineCreate(Lifetime::SCENE, { 
             .PixelShader = ShadePixelLM, .Layout = Layout, .DepthWrite = depthWrite != 0 });
         Pipelines[TR3_SHADER_ALPHA_TEST][depthWrite] = PipelineCreate(Lifetime::SCENE, { 
-            .PixelShader = ShadePixelAlphaTest, .Layout = Layout, .DepthWrite = depthWrite != 0, .ShaderCanDiscard = true });
+            .PixelShader = ShadePixelAlphaTest, .ShaderCanDiscard = true, .Layout = Layout, .DepthWrite = depthWrite != 0 });
+        Pipelines[TR3_SHADER_ADDITIVE][depthWrite] = PipelineCreate(Lifetime::SCENE, {
+            .PixelShader = ShadePixelAlphaTest, .ShaderCanDiscard = true, .Layout = Layout, .DepthWrite = false,
+            .BlendState = { 
+                .RenderTarget = {
+                .BlendEnable = true,
+                .SrcBlend = BlendFactor::ONE, .DestBlend = BlendFactor::ONE, .BlendOp = BlendOperation::ADD,
+                .SrcBlendAlpha = BlendFactor::ZERO, .DestBlendAlpha = BlendFactor::ONE, .BlendOpAlpha = BlendOperation::ADD 
+                }
+            }
+        });
     }
 
     if (!LoadTombRaider3Level("C:\\Program Files (x86)\\Steam\\steamapps\\common\\TombRaider (III)\\data\\JUNGLE.TR2")) {
@@ -669,7 +692,13 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
     uint16_t texturePage = texture->Page;
     const int* pageSize = TexturePageSize[texturePage];
     
-    Batch& batch = PrimitiveBatches[texturePage][texture->Attribute & 1];
+    const Tr3BatchType batchType = texture->Attribute == 2 ? TR3_BATCH_ADDITIVE : (texture->Attribute & 1) ? TR3_BATCH_ALPHA_TEST : TR3_BATCH_OPAQUE;
+    Batch& batch = PrimitiveBatches[texturePage][batchType];
+
+    assert(batch.NumVertices + 3 <= batch.Capacity);
+    if (batch.NumVertices + 3 > batch.Capacity) {
+        return;
+    }
 
     uint32_t baseIndex = batch.NumVertices;
 
@@ -726,7 +755,6 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
     }
 
 #define PUSH_VERTEX(index) do {                                   \
-        assert(batch.NumVertices < MAX_BATCH_VERTICES - 1);       \
         batch.Vertices[batch.NumVertices++] =                     \
         {                                                         \
             posVS[index][0],                                      \
@@ -742,7 +770,6 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
     PUSH_VERTEX(1);
     PUSH_VERTEX(2);
 
-    assert(batch.NumIndices < MAX_BATCH_INDICES - 3);
     batch.Indices[batch.NumIndices++] = baseIndex + 0;
     batch.Indices[batch.NumIndices++] = baseIndex + 1;
     batch.Indices[batch.NumIndices++] = baseIndex + 2;
@@ -803,18 +830,17 @@ static void InitializeBatches()
 {
     for (int i = 0; i < TRIANGLE_BUCKETS; ++i)
     {
-        for (int j = 0; j < 2; ++j)
-        {
-            PrimitiveBatches[i][j].NumVertices = 0;
-            PrimitiveBatches[i][j].NumIndices = 0;
+        for (int j = 0; j < 2; ++j) {
+            PrimitiveBatches[i][j] = { SolidBatchVertices[i][j], SolidBatchIndices[i][j], MAX_BATCH_VERTICES, 0, 0 };
         }
+        PrimitiveBatches[i][TR3_BATCH_ADDITIVE] = { AdditiveBatchVertices[i], AdditiveBatchIndices[i], MAX_ADDITIVE_BATCH_VERTICES, 0, 0 };
     }
 }
-static rgba8 ShadePixelLM(float mipLevel, const Interpolants* interp, bool* discard)
+static rgba8 ShadePixelLM(float mipLevel, const Interpolants* interp, const void* constants, bool* discard)
 {
     return COLOR(interp->r, interp->g, interp->b);
 }
-static rgba8 ShadePixel(float mipLevel, const Interpolants* interp, bool* discard)
+static rgba8 ShadePixel(float mipLevel, const Interpolants* interp, const void* constants, bool* discard)
 {
 #if 1
     rgba8 color = SampleTextureLod(interp->px, interp->py, interp->u, interp->v, mipLevel);
@@ -830,7 +856,7 @@ static rgba8 ShadePixel(float mipLevel, const Interpolants* interp, bool* discar
     return ConvertColor4(color);
 #endif
 }
-static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, bool* discard)
+static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, const void* constants, bool* discard)
 {
     rgba8 color = SampleTextureLod(interp->px, interp->py, interp->u, interp->v, mipLevel);
     if (AlphaTestEnabled && color == 0) {
@@ -843,50 +869,35 @@ static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, boo
 
 static void RenderBatches(CommandList* commandList, bool depthWrite)
 {
-    CmdSetPipeline(commandList, Pipelines[LightmapsOnly ? TR3_SHADER_LIGHTMAP : TR3_SHADER_LIT][depthWrite]);
-
-    // draw opaque
-    for (int page = 0; page < TRIANGLE_BUCKETS; ++page)
+    const Tr3Shader shaders[TR3_BATCH_COUNT] =
     {
-        Batch* batch = &PrimitiveBatches[page][0];
-        if (batch->NumIndices == 0) {
-            continue;
-        }
-
-        CmdSetTexture(commandList, TexturePage[page]);
-
-        CmdDrawTriangleList
-        (
-            commandList,
-            BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
-            BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
-            batch->NumIndices / 3,
-            ProjectionMatrix,
-            true
-        );
-    }
-
-    CmdSetPipeline(commandList, Pipelines[TR3_SHADER_ALPHA_TEST][depthWrite]);
-
-    // draw alpha tested
-    for (int page = 0; page < TRIANGLE_BUCKETS; ++page)
+        LightmapsOnly ? TR3_SHADER_LIGHTMAP : TR3_SHADER_LIT,
+        TR3_SHADER_ALPHA_TEST,
+        TR3_SHADER_ADDITIVE
+    };
+    for (int type = 0; type < TR3_BATCH_COUNT; ++type)
     {
-        Batch* batch = &PrimitiveBatches[page][1];
-        if (batch->NumIndices == 0) {
-            continue;
+        CmdSetPipeline(commandList, Pipelines[shaders[type]][depthWrite]);
+
+        for (int page = 0; page < TRIANGLE_BUCKETS; ++page)
+        {
+            Batch* batch = &PrimitiveBatches[page][type];
+            if (batch->NumIndices == 0) {
+                continue;
+            }
+
+            CmdSetTexture(commandList, TexturePage[page]);
+
+            CmdDrawTriangleList
+            (
+                commandList,
+                BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
+                BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
+                batch->NumIndices / 3,
+                ProjectionMatrix,
+                true
+            );
         }
-
-        CmdSetTexture(commandList, TexturePage[page]);
-
-        CmdDrawTriangleList
-        (
-            commandList,
-            BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
-            BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
-            batch->NumIndices / 3,
-            ProjectionMatrix,
-            true
-        );
     }
 }
 
@@ -1212,7 +1223,7 @@ static void HandleInput()
     Matrix4CreateMatrixPerspectiveFovLH(45.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 3, 300, ProjectionMatrix);
 }
 
-void SceneRenderFrame(CommandList* commandList)
+void SceneRenderFrame(CommandList* commandList, RenderTargetHandle renderTarget)
 {
     HandleInput();
 
@@ -1222,7 +1233,7 @@ void SceneRenderFrame(CommandList* commandList)
     RenderScene(commandList);
 }
 
-void SceneRenderOverlay2D(CommandList* commandList)
+void SceneRenderOverlay2D(CommandList* commandList, RenderTargetHandle renderTarget)
 {
     CmdWriteString(commandList, Format("Current Room=%d", CurrentRoom), 0, 700);
 }

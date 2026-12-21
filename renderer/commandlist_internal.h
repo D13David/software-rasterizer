@@ -16,6 +16,7 @@ enum class CmdType : uint8_t
     SETTEXTURE,
     SETRENDERTARGET,
     SETCONSTANTS,
+    SETBLENDFACTOR,
     DRAWTRIANGLELIST,
     RESOLVE,
     RESOLVETOTEXTURE,
@@ -61,6 +62,10 @@ PJD_END_COMMAND()
 PJD_BEGIN_COMMAND(SetConstants, SETCONSTANTS)
     uint32_t Size;
     const void* Data() const { return Size != 0 ? (const void*)(this + 1) : NULL; }
+PJD_END_COMMAND()
+
+PJD_BEGIN_COMMAND(SetBlendFactor, SETBLENDFACTOR)
+    float Factor[4];
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(DrawTriangleList, DRAWTRIANGLELIST)

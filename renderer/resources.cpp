@@ -303,12 +303,37 @@ const InputLayout* InputLayoutResolve(InputLayoutHandle layout)
 // ----------------------------------------------------------------------------
 // Pipeline Objects
 // ----------------------------------------------------------------------------
+static OutputMergerState ResolveOutputMerger(const BlendDesc& desc)
+{
+    const RenderTargetBlendDesc& blend = desc.RenderTarget;
+    const uint8_t writeMask = blend.RenderTargetWriteMask & COLOR_WRITE_ENABLE_ALL;
+
+    OutputMergerState state = {};
+    state.AlphaToCoverage = desc.AlphaToCoverageEnabled;
+    state.Blend = blend;
+    state.WriteMask = ((writeMask & COLOR_WRITE_ENABLE_RED)   ? 0x00ff0000u : 0) |
+                      ((writeMask & COLOR_WRITE_ENABLE_GREEN) ? 0x0000ff00u : 0) |
+                      ((writeMask & COLOR_WRITE_ENABLE_BLUE)  ? 0x000000ffu : 0) |
+                      ((writeMask & COLOR_WRITE_ENABLE_ALPHA) ? 0xff000000u : 0);
+
+    const bool copies = !blend.LogicOpEnable || blend.LogicOp == LogicOperation::COPY;
+    state.Opaque = !blend.BlendEnable && copies && writeMask == COLOR_WRITE_ENABLE_ALL && !desc.AlphaToCoverageEnabled;
+
+    return state;
+}
+
 PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
 {
     const InputLayout* layout = InputLayoutResolve(desc.Layout);
     if (layout == NULL)
     {
         Trace("pipeline without a valid input layout\n");
+        return PipelineHandle::INVALID;
+    }
+
+    if (desc.BlendState.RenderTarget.BlendEnable && desc.BlendState.RenderTarget.LogicOpEnable)
+    {
+        Trace("pipeline without blending and a logic op, only one can be enabled\n");
         return PipelineHandle::INVALID;
     }
 
@@ -329,6 +354,7 @@ PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
         pipeline->DepthWriteEnabled = desc.DepthWrite;
         pipeline->Filter = desc.Filter;
         pipeline->Mode = desc.Mode;
+        pipeline->OutputMerger = ResolveOutputMerger(desc.BlendState);
         InputLayoutInitialize(&pipeline->Layout, layout->Elements, layout->NumElements);
 
         slot->Data = pipeline;

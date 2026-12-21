@@ -22,6 +22,7 @@ void CmdSetRenderTarget(CommandList* commandList, RenderTargetHandle target);
 void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline);
 void CmdSetConstants(CommandList* commandList, const void* data, size_t size);
 void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel);
+void CmdSetBlendFactor(CommandList* commandList, const float factor[4]);
 void CmdResolve(CommandList* commandList);
 void CmdResolveToTexture(CommandList* commandList, TextureHandle texture);
 

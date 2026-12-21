@@ -118,25 +118,37 @@ struct InputLayout
     const InputElementDescriptor* Normal;
 };
 
+struct OutputMergerState
+{
+    bool            Opaque;
+    bool            AlphaToCoverage;
+    RenderTargetBlendDesc Blend;
+    uint32_t        WriteMask;
+};
+
 struct Pipeline
 {
-    PS              PixelShader;
-    bool            ShaderCanDiscard;
-    bool            DepthWriteEnabled;
-    TextureFilter   Filter;
-    DrawMode        Mode;
-    InputLayout     Layout;
+    PS                PixelShader;
+    bool              ShaderCanDiscard;
+    bool              DepthWriteEnabled;
+    TextureFilter     Filter;
+    DrawMode          Mode;
+    OutputMergerState OutputMerger;
+    InputLayout       Layout;
 };
 
 struct DrawCallState
 {
-    PS              PixelShader;
-    const void*     Constants;
-    TextureView     Texture;
-    TextureFilter   Filter;
-    DrawMode        DrawMode;
-    bool            DepthWriteEnabled;
-    bool            ShaderCanDiscard;
+    PS                       PixelShader;
+    const void*              Constants;
+    const OutputMergerState* OutputMerger;
+    TextureView              Texture;
+    TextureFilter            Filter;
+    DrawMode                 DrawMode;
+    bool                     DepthWriteEnabled;
+    bool                     ShaderCanDiscard;
+    bool                     OpaqueOutput;
+    PJD_ALIGN(16) float      BlendFactor[4];
 };
 
 enum class TileCoverage : uint8_t
