@@ -79,6 +79,7 @@ void CmdClear(CommandList* commandList, rgba8 color)
         cmd->Color = color;
     }
 }
+
 void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline)
 {
     LifetimeId lifetime;
@@ -91,6 +92,25 @@ void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline)
         }
     }
 }
+
+void CmdSetConstants(CommandList* commandList, const void* data, size_t size)
+{
+    assert(size <= MAX_DRAW_CONSANTS_SIZE);
+    if (data == NULL || size > MAX_DRAW_CONSTANTS) {
+        size = 0;
+    }
+
+    static_assert(sizeof(CmdDataSetConstants) % DEFAULT_ALIGNMENT == 0, "constants need 16 byte alignment");
+    const size_t commandSize = (sizeof(CmdDataSetConstants) + size + DEFAULT_ALIGNMENT - 1) & ~(size_t)(DEFAULT_ALIGNMENT - 1);
+    if (auto* cmd = (CmdDataSetConstants*)CommandListAllocate(commandList, CmdType::SETCONSTANTS, commandSize))
+    {
+        cmd->Size = (uint32_t)size;
+        if (size != 0) {
+            memcpy(cmd + 1, data, size);
+        }
+    }
+}
+
 void CmdSetTexture(CommandList* commandList, TextureHandle texture)
 {
     TextureView view;

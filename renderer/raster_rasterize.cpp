@@ -128,7 +128,7 @@ static PJD_INLINE rgba8 ShadePixel(const DrawCallState* state, float mipLevel, c
     }
 #endif
 
-    return state->PixelShader(mipLevel, interp, discard);
+    return state->PixelShader(mipLevel, interp, state->Constants, discard);
 }
 
 static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMask, const int writeIndex[4], float mipLevel, const Interpolants interpolants[4] DEBUG_VIEW_ONLY_ARG(DebugParams params), int bufferOffset = 0)

@@ -19,6 +19,8 @@ PJD_DEFINE_HANDLE(RenderTarget);
 
 #define MAX_SWAPCHAIN_BUFFERS       3
 
+#define MAX_DRAW_CONSTANTS          256
+
 typedef uint8_t LifetimeId;
 
 typedef uint64_t FenceValue;
@@ -105,7 +107,7 @@ struct Interpolants
     float    r, g, b;
 };
 
-typedef rgba8(*PS)(float mipLevel, const Interpolants* interp, bool* discard);
+typedef rgba8(*PS)(float mipLevel, const Interpolants* interp, const void* constants, bool* discard);
 
 struct PipelineDesc
 {

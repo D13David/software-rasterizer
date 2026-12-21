@@ -15,6 +15,7 @@ enum class CmdType : uint8_t
     SETPIPELINE,
     SETTEXTURE,
     SETRENDERTARGET,
+    SETCONSTANTS,
     DRAWTRIANGLELIST,
     RESOLVE,
     RESOLVETOTEXTURE,
@@ -55,6 +56,11 @@ PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(SetRenderTarget, SETRENDERTARGET)
     RenderTargetView Target;
+PJD_END_COMMAND()
+
+PJD_BEGIN_COMMAND(SetConstants, SETCONSTANTS)
+    uint32_t Size;
+    const void* Data() const { return Size != 0 ? (const void*)(this + 1) : NULL; }
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(DrawTriangleList, DRAWTRIANGLELIST)

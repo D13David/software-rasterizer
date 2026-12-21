@@ -18,6 +18,11 @@ static const InputElementDescriptor QuadVertexLayout[] =
     { InputElementType::TEXCOORD, 0, InputElementFormat::FLOAT2, 0, offsetof(QuadVertex, Texcoord) },
 };
 
+struct PJD_ALIGN(16) TintConstant
+{
+    float Tint[4];
+};
+
 struct Mesh
 {
     BufferHandle Vertices;
@@ -31,11 +36,14 @@ static PipelineHandle QuadPipeline;
 static RenderTargetHandle OffscreenTarget;
 static TextureHandle OffscreenTexture;
 
-static rgba8 ShadeTextured(float mipLevel, const Interpolants* interp, bool* discard)
+static rgba8 ShadeTextured(float mipLevel, const Interpolants* interp, const void* constants, bool* discard)
 {
+    const TintConstant* tint = (const TintConstant*)constants;
+
     color4 texel;
     Color4FromRGBA8(SampleTextureLod(interp->px, interp->py, interp->u, interp->v, mipLevel), texel);
-    return RGBA8FromColor4(texel);
+
+    return COLOR(Saturate(texel[0] * tint->Tint[0]), Saturate(texel[1] * tint->Tint[1]), Saturate(texel[2] * tint->Tint[2]));
 }
 
 static bool Upload(const void* vertices, size_t vertexBytes, const uint32_t* indices, size_t numIndices, Mesh* mesh)
@@ -172,6 +180,9 @@ void SceneRenderFrame(CommandList* commandList, RenderTargetHandle renderTarget)
     Matrix4CreateMatrixTransform(0, 0, 0, translate);
     Matrix4Mul(rotation, translate, world);
 
+    TintConstant tint{ 1,1,1,1 };
+    CmdSetConstants(commandList, &tint, sizeof(tint));
+
     Draw(commandList, Cube, world, viewProj);
 
     CmdResolveToTexture(commandList, OffscreenTexture);
@@ -181,6 +192,8 @@ void SceneRenderFrame(CommandList* commandList, RenderTargetHandle renderTarget)
     CmdClear(commandList, COLOR(0.08f, 0.09f, 0.12f));
 
     ViewProjection(9.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, viewProj);
+
+    static const float Tints[3][4] = { { 1,0.5f, 0.5f, 1 },{ 1,1,1,1 },{ 0.5f, 0.7f, 1, 1 } };
 
     CmdSetPipeline(commandList, QuadPipeline);
     CmdSetTexture(commandList, OffscreenTexture);
@@ -199,6 +212,10 @@ void SceneRenderFrame(CommandList* commandList, RenderTargetHandle renderTarget)
         Matrix4CreateMatrixTransform((i - 1) * 3.0f + wobbleX, 1.5f + wobbleY, wobbleZ, translate);
 
         Matrix4Mul(rotation, translate, world);
+
+        TintConstant tint;
+        memcpy(tint.Tint, Tints[i], sizeof(tint.Tint));
+        CmdSetConstants(commandList, &tint, sizeof(tint));
 
         Draw(commandList, Quad, world, viewProj);
     }

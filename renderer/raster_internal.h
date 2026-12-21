@@ -131,6 +131,7 @@ struct Pipeline
 struct DrawCallState
 {
     PS              PixelShader;
+    const void*     Constants;
     TextureView     Texture;
     TextureFilter   Filter;
     DrawMode        DrawMode;
@@ -501,7 +502,7 @@ void RunRasterizeTriangles(bool parallelize, const ExportTriangle* triangles);
 void DebugViewTileCoverage();
 #endif // DEBUG_TILE_CLASSIFICATION
 
-inline rgba8 ShadePixelDefault(float mipLevel, const Interpolants* interp, bool* discard)
+inline rgba8 ShadePixelDefault(float mipLevel, const Interpolants* interp, const void* constants, bool* discard)
 {
     return SampleTextureLod(interp->px, interp->py, interp->u, interp->v, mipLevel);
 }

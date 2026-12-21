@@ -45,6 +45,7 @@ static bool         FlushInProgress;
 
 static const Pipeline* ExecPipeline;
 static TextureView  ExecTexture;
+static const void*  ExecConstants;
 static Target2D     Exec2DTarget;
 static ExecuteSettings ExecSettings;
 static bool         IsExecuting;
@@ -548,6 +549,7 @@ static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
 
     DrawCallState state;
     state.PixelShader = pipeline->PixelShader;
+    state.Constants = ExecConstants;
     state.Texture = ExecTexture;
     state.Filter = pipeline->Filter;
     state.DrawMode = ExecSettings.WireframeOverlay ? DrawMode::WIREFRAME : pipeline->Mode;
@@ -737,6 +739,7 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
 
     ExecPipeline = NULL;
     ExecTexture = CheckerboardView;
+    ExecConstants = NULL;
     Exec2DTarget = Target2D::SCREEN;
     Ctx.Target = {};
 
@@ -761,6 +764,9 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
             break;
         case CmdType::SETRENDERTARGET:
             ExecuteSetRenderTarget(((const CmdDataSetRenderTarget*)ptr)->Target);
+            break;
+        case CmdType::SETCONSTANTS:
+            ExecConstants = ((const CmdDataSetConstants*)ptr)->Data();
             break;
         case CmdType::DRAWTRIANGLELIST:
             ExecuteDrawTriangleList((const CmdDataDrawTriangleList*)ptr);
