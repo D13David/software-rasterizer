@@ -673,20 +673,41 @@ static void ExecuteResolveFrameBuffer()
     ExportBufferReset(ExportBuffer, true);
 }
 
-static Target2D Begin2D()
+static void ExecuteResolveToTexture(const TextureView& view)
 {
-    if (Exec2DTarget == Target2D::COLOR_BUFFER) {
+    if (!HasRenderTarget()) {
+        return;
+    }
+
+    FlushPendingDraws(true);
+
+    PROFILE_AUTO("Resolve");
+    ResolveTo((uint32_t*)view.Data, view.Width, view.Height);
+}
+
+static bool Begin2D(Target2D* target)
+{
+    *target = Exec2DTarget;
+    if (Exec2DTarget == Target2D::COLOR_BUFFER) 
+    {
+        if (!HasRenderTarget()) {
+            return false;
+        }
         FlushPendingDraws(true);
     }
     else {
         RenderThreadAcquireFrameBuffer();
     }
-    return Exec2DTarget;
+    return true;
 }
 
 static void ExecuteShape2D(CmdType type, const CmdDataDrawShape2D* cmd)
 {
-    const Target2D target = Begin2D();
+    Target2D target;
+    if (!Begin2D(&target)) {
+        return;
+    }
+
     switch (type)
     {
     case CmdType::DRAWRECTANGLE:
@@ -738,14 +759,17 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
         case CmdType::SETTEXTURE:
             ExecTexture = ((const CmdDataSetTexture*)ptr)->View;
             break;
+        case CmdType::SETRENDERTARGET:
+            ExecuteSetRenderTarget(((const CmdDataSetRenderTarget*)ptr)->Target);
+            break;
         case CmdType::DRAWTRIANGLELIST:
             ExecuteDrawTriangleList((const CmdDataDrawTriangleList*)ptr);
             break;
         case CmdType::RESOLVE:
             ExecuteResolveFrameBuffer();
             break;
-        case CmdType::SETRENDERTARGET:
-            ExecuteSetRenderTarget(((const CmdDataSetRenderTarget*)ptr)->Target);
+        case CmdType::RESOLVETOTEXTURE:
+            ExecuteResolveToTexture(((const CmdDataResolveToTexture*)ptr)->Texture);
             break;
         case CmdType::SET2DTARGET:
             Exec2DTarget = ((const CmdDataSet2DTarget*)ptr)->Target;
@@ -753,7 +777,10 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
         case CmdType::DRAWLINE:
         {
             auto* cmd = (const CmdDataDrawLine*)ptr;
-            Raster2DLine(Begin2D(), cmd->X0, cmd->Y0, cmd->X1, cmd->Y1, cmd->Color, cmd->Thickness, cmd->Style);
+            Target2D target;
+            if (Begin2D(&target)) {
+                Raster2DLine(target, cmd->X0, cmd->Y0, cmd->X1, cmd->Y1, cmd->Color, cmd->Thickness, cmd->Style);
+            }
             break;
         }
         case CmdType::DRAWRECTANGLE:
@@ -764,7 +791,10 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
         case CmdType::WRITESTRING:
         {
             auto* cmd = (const CmdDataWriteString*)ptr;
-            Raster2DString(Begin2D(), cmd->Text(), cmd->Length, cmd->X, cmd->Y, cmd->Color);
+            Target2D target;
+            if (Begin2D(&target)) {
+                Raster2DString(target, cmd->Text(), cmd->Length, cmd->X, cmd->Y, cmd->Color);
+            }
             break;
         }
         default:

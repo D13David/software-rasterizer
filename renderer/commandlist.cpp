@@ -105,9 +105,40 @@ void CmdSetTexture(CommandList* commandList, TextureHandle texture)
         CommandListReference(commandList, lifetime);
     }
 }
+
 void CmdResolve(CommandList* commandList)
 {
     CommandListRecord<CmdDataResolve>(commandList);
+}
+
+void CmdSetRenderTarget(CommandList* commandList, RenderTargetHandle target)
+{
+    RenderTargetView view = {};
+    LifetimeId lifetime;
+    const bool valid = RenderTargetResolve(target, &view, &lifetime);
+
+    if (auto* cmd = CommandListRecord<CmdDataSetRenderTarget>(commandList))
+    {
+        cmd->Target = view;
+        if (valid) {
+            CommandListReference(commandList, lifetime);
+        }
+    }
+}
+
+void CmdResolveToTexture(CommandList* commandList, TextureHandle texture)
+{
+    TextureView view;
+    LifetimeId lifetime;
+    if (!TextureResolve(texture, &view, &lifetime)) {
+        return;
+    }
+
+    if (auto* cmd = CommandListRecord<CmdDataResolveToTexture>(commandList))
+    {
+        cmd->Texture = view;
+        CommandListReference(commandList, lifetime);
+    }
 }
 
 void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel)
@@ -128,21 +159,6 @@ void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, Buffer
         Matrix4Copy(transform, cmd->Transform);
         CommandListReference(commandList, vertexBufferView.Lifetime);
         CommandListReference(commandList, indexBufferView.Lifetime);
-    }
-}
-
-void CmdSetRenderTarget(CommandList* commandList, RenderTargetHandle target)
-{
-    RenderTargetView view = {};
-    LifetimeId lifetime;
-    const bool valid = RenderTargetResolve(target, &view, &lifetime);
-
-    if (auto* cmd = CommandListRecord<CmdDataSetRenderTarget>(commandList))
-    {
-        cmd->Target = view;
-        if (valid) {
-            CommandListReference(commandList, lifetime);
-        }
     }
 }
 

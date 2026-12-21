@@ -28,11 +28,12 @@
 
 extern bool SceneInitialize();
 extern void SceneDestroy();
-extern void SceneRenderFrame(struct CommandList*);
-extern void SceneRenderOverlay2D(struct CommandList*);
+extern void SceneRenderFrame(struct CommandList*, RenderTargetHandle renderTarget);
+extern void SceneRenderOverlay2D(struct CommandList*, RenderTargetHandle renderTarget);
 
 bool ShowPerformanceMetrics = true;
 float DeltaTime;
+float SceneTime;
 
 static bool ShowHelp = false;
 static bool WireFrameOverlay = false;
@@ -127,6 +128,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         ULONGLONG currentTime = GetTickCount64();
         DeltaTime = (currentTime - LastTime) / 1000.0f;
         LastTime = currentTime;
+        SceneTime += DeltaTime;
 
         HandleUserInput();
 
@@ -145,7 +147,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         {
             PROFILE_AUTO("Scene Frame Record");
             CmdSetRenderTarget(cmdBuffer, sceneTarget);
-            SceneRenderFrame(cmdBuffer);
+            SceneRenderFrame(cmdBuffer, sceneTarget);
             CmdResolve(cmdBuffer);
         }
 
@@ -154,7 +156,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
         {
             PROFILE_AUTO("Scene Overlay 2D");
             CmdSetRenderTarget(cmdOverlayBuffer, sceneTarget);
-            SceneRenderOverlay2D(cmdOverlayBuffer);
+            SceneRenderOverlay2D(cmdOverlayBuffer, sceneTarget);
         }
 
         FpsMeterUpdate();
