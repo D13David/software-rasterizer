@@ -11,6 +11,22 @@
 
 #define HIZ_EPSILON 1e-5f
 
+struct RasterStats
+{
+    int TilesHiZCulled;
+    int BlocksHiZCulled;
+    int TilesFull;
+    int TilesPartial;
+    int QuadsDepthRejected;
+    int QuadsShaded;
+};
+
+#if PJD_USE_RENDER_STATS
+#   define RASTER_STATS_ADD(stats, name, value) ((stats)->name += (value))
+#else
+#   define RASTER_STATS_ADD(stats, name, value)
+#endif
+
 #if DEBUG_TILE_CLASSIFICATION
 static uint8_t Coverage[MAX_TILES];
 static void ResetCoverageBuffer()
@@ -316,7 +332,8 @@ static PJD_INLINE float PlaneOffsetY(const TriSetup* setup, int y)
 }
 
 template<bool fullyCovered, bool opaque>
-static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const TriSetup* setup, TriEdges* edges, const ExportAttributes* planes, vec4i bounds, int tileIndex)
+static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const TriSetup* setup, const TriEdges* edges, 
+    const ExportAttributes* planes, vec4i bounds, int tileIndex, int visibleBlocks, uint64_t outCoverage[HIZ_BLOCKS_PER_TILE], RasterStats* stats)
 {
     const int A12 = edges->Edges[0][0] * SUBPIXEL_SCALE, B12 = edges->Edges[0][1] * SUBPIXEL_SCALE;
     const int A20 = edges->Edges[1][0] * SUBPIXEL_SCALE, B20 = edges->Edges[1][1] * SUBPIXEL_SCALE;
@@ -334,9 +351,14 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
     int tileMinX = (tileIndex % TILE_COUNT_X) * TILE_WIDTH;
     int tileMinY = (tileIndex / TILE_COUNT_X) * TILE_HEIGHT;
 
+    const float zScale1 = (planes->Z[1] - planes->Z[0]) * setup->InvArea;
+    const float zScale2 = (planes->Z[2] - planes->Z[0]) * setup->InvArea;
+    const float zBase   = planes->Z[0] - (float)edges->Bias[1] * zScale1 - (float)edges->Bias[2] * zScale2;
+    const float zDdx    = (float)A20 * zScale1 + (float)A01 * zScale2;
+    const float zDdy    = (float)B20 * zScale1 + (float)B01 * zScale2;
+
     const float originX = PlaneOffsetX(setup, bounds[0]);
     const float originY = PlaneOffsetY(setup, bounds[1]);
-    const AttrPlane pz = PlaneRebase(planes->Z, originX, originY);
     const AttrPlane pw = PlaneRebase(planes->InvW, originX, originY);
     const AttrPlane pu = PlaneRebase(planes->UOverW, originX, originY);
     const AttrPlane pv = PlaneRebase(planes->VOverW, originX, originY);
@@ -368,8 +390,16 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
 
         const float qy = (float)(y - bounds[1]);
 
+        const int blockRowShift = ((y - tileMinY) / HIZ_BLOCK_SIZE) * 2;
+        const int rowBlocks = (visibleBlocks >> blockRowShift) & 3;
+
         for (int x = bounds[0]; x < bounds[2]; x += 2, cx0Row += 2 * A12, cx1Row += 2 * A20, cx2Row += 2 * A01)
         {
+            const int blockColumn = (x - tileMinX) / HIZ_BLOCK_SIZE;
+            if (!(rowBlocks & (1 << blockColumn))) {
+                continue;
+            }
+
             Interpolants interpolants[4];
 
             int tileCoverageMask = 0xf;
@@ -401,6 +431,8 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
 
             const float qx = (float)(x - bounds[0]);
 
+            const float zQuad = zBase + (float)cx1Row * zScale1 + (float)cx2Row * zScale2;
+
             float ox[4], oy[4];
             int index[4];
             for (int i = 0; i < 4; ++i)
@@ -411,7 +443,7 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
                 I(i,px) = x + (i & 1);
                 I(i,py) = y + (i >> 1);
 
-                I(i, z) = PlaneEval(pz, ox[i], oy[i]);
+                I(i, z) = zQuad + ((i & 1) ? zDdx : 0.0f) + ((i >> 1) ? zDdy : 0.0f);
 
 #if ENABLE_TILED_FRAMEBUFFER_LAYOUT
                 index[i] = quadIndex + i;
@@ -432,6 +464,12 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
                 continue;
             }
 
+            if (state->DepthWriteEnabled)
+            {
+                const int quadInBlock = (quadIndex - tileOffset) & (HIZ_BLOCK_PIXELS - 1);
+                outCoverage[(blockRowShift >> 1) * 2 + blockColumn] |= (uint64_t)tileCoverageMask << quadInBlock;
+            }
+
             const float centerX = qx + 0.5f;
             const float centerY = qy + 0.5f;
             const float centerW = 1.0f / PlaneEval(pw, centerX, centerY);
@@ -441,8 +479,8 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             // calculate u/v derivatives and mip-level
             float dudx = (pu.Ddx - centerU * pw.Ddx) * centerW;
             float dudy = (pu.Ddy - centerU * pw.Ddy) * centerW;
-            float dvdx = (pu.Ddx - centerV * pw.Ddx) * centerW;
-            float dvdy = (pu.Ddy - centerV * pw.Ddy) * centerW;
+            float dvdx = (pv.Ddx - centerV * pw.Ddx) * centerW;
+            float dvdy = (pv.Ddy - centerV * pw.Ddy) * centerW;
 
             const float tw2 = state->Texture.Width * state->Texture.Width;
             const float th2 = state->Texture.Height * state->Texture.Height;
@@ -494,28 +532,56 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
         cy2 += 2 * B01;
     }
 
-    RENDER_STATS_ADD(QuadsDepthRejected, quadsDepthRejected);
-    RENDER_STATS_ADD(QuadsShaded, quadsShaded);
+    RASTER_STATS_ADD(stats, QuadsDepthRejected, quadsDepthRejected);
+    RASTER_STATS_ADD(stats, QuadsShaded, quadsShaded);
 }
 
-static PJD_INLINE void TriangleZRange(const TriSetup* setup, const AttrPlane& z, const vec4i bounds, float* outMin, float* outMax)
+static PJD_INLINE float BoundsZMin(const TriSetup* setup, const TriEdges* edges, const float z[3], const vec4i bounds)
 {
-    const float zStart = PlaneEval(z, PlaneOffsetX(setup, bounds[0]), PlaneOffsetY(setup, bounds[1]));
-    const float spanX = z.Ddx * (float)(bounds[2] - bounds[0] - 1);
-    const float spanY = z.Ddy * (float)(bounds[3] - bounds[1] - 1);
-    const float rectMin = zStart + min(spanX, 0.0f) + min(spanY, 0.0f);
-    const float rectMax = zStart + max(spanX, 0.0f) + max(spanY, 0.0f);
+    const double scale1 = ((double)z[1] - z[0]) * setup->InvArea;
+    const double scale2 = ((double)z[2] - z[0]) * setup->InvArea;
+    const int64_t cornerX[2] = { ((int64_t)bounds[0] << SUBPIXEL_BITS) + (SUBPIXEL_SCALE >> 1), ((int64_t)(bounds[2] - 1) << SUBPIXEL_BITS) + (SUBPIXEL_SCALE >> 1) };
+    const int64_t cornerY[2] = { ((int64_t)bounds[1] << SUBPIXEL_BITS) + (SUBPIXEL_SCALE >> 1), ((int64_t)(bounds[3] - 1) << SUBPIXEL_BITS) + (SUBPIXEL_SCALE >> 1) };
 
-    const float scale = 1.0f / SUBPIXEL_SCALE;
-    const float z0 = z.Value;
-    const float z1 = PlaneEval(z, (setup->X[1] - setup->X[0]) * scale, (setup->Y[1] - setup->Y[0]) * scale);
-    const float z2 = PlaneEval(z, (setup->X[2] - setup->X[0]) * scale, (setup->Y[2] - setup->Y[0]) * scale);
+    double result = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        const int64_t x = cornerX[i & 1], y = cornerY[i >> 1];
+        const int64_t e1 = edges->Edges[1][0] * x + edges->Edges[1][1] * y + edges->Edges[1][2];
+        const int64_t e2 = edges->Edges[2][0] * x + edges->Edges[2][1] * y + edges->Edges[2][2];
+        const double cornerZ = z[0] + (double)e1 * scale1 + (double)e2 * scale2;
+        result = (i == 0) ? cornerZ : min(result, cornerZ);
+    }
 
-    *outMin = max(rectMin, min3(z0, z1, z2));
-    *outMax = min(rectMax, max3(z0, z1, z2));
+    return (float)result;
 }
 
-static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* state, int tileIndex, bool fullCoverage)
+static PJD_INLINE float BlockDepthMax(const float* depth)
+{
+#if defined(__AVX__)
+    __m256 m0 = _mm256_max_ps(_mm256_load_ps(depth), _mm256_load_ps(depth + 8));
+    __m256 m1 = _mm256_max_ps(_mm256_load_ps(depth + 16), _mm256_load_ps(depth + 24));
+    __m256 m2 = _mm256_max_ps(_mm256_load_ps(depth + 32), _mm256_load_ps(depth + 40));
+    __m256 m3 = _mm256_max_ps(_mm256_load_ps(depth + 48), _mm256_load_ps(depth + 56));
+    
+    m0 = _mm256_max_ps(_mm256_max_ps(m0, m1), _mm256_max_ps(m2, m3));
+
+    __m128 r = _mm_max_ps(_mm256_castps256_ps128(m0), _mm256_extractf128_ps(m0, 1));
+
+    r = _mm_max_ps(r, _mm_movehl_ps(r, r));
+    r = _mm_max_ss(r, _mm_shuffle_ps(r, r, 1));
+
+    return _mm_cvtss_f32(r);
+#else
+    float result = depth[0];
+    for (int i = 1; i < HIZ_BLOCK_PIXELS; ++i) {
+        result = max(result, depth[i]);
+    }
+    return result;
+#endif
+}
+
+static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* state, int tileIndex, bool fullCoverage, RasterStats* stats)
 {
     const TriSetup* setup = &triangle->Setup;
     const ExportAttributes* planes = &triangle->Planes;
@@ -532,40 +598,98 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
     bounds[2] = min((int)setup->MaxX, tileMaxX);
     bounds[3] = min((int)setup->MaxY, tileMaxY);
 
-    float minZ, maxZ;
-    TriangleZRange(setup, planes->Z, bounds, &minZ, &maxZ);
+    TriEdges edges;
+    TriSetupComputeEdges(setup, &edges);
 
-    float* tileZMax = Ctx.Target.TileZMax;
-    if (minZ > tileZMax[tileIndex] + HIZ_EPSILON)
+    HiZTile* hiz = &Ctx.Target.HiZ[tileIndex];
+    const uint32_t generation = *Ctx.Target.HiZGeneration;
+    if (hiz->Generation != generation) {
+        HiZTileClear(hiz, 1.0f, generation);
+    }
+
+    const float* tileDepth = Ctx.Target.Depth + tileIndex * (TILE_WIDTH * TILE_HEIGHT);
+
+    const int blockMinX = (bounds[0] - tileMinX) / HIZ_BLOCK_SIZE, blockMaxX = (bounds[2] - 1 - tileMinX) / HIZ_BLOCK_SIZE;
+    const int blockMinY = (bounds[1] - tileMinY) / HIZ_BLOCK_SIZE, blockMaxY = (bounds[3] - 1 - tileMinY) / HIZ_BLOCK_SIZE;
+    const int blockColumns = (blockMinX == blockMaxX) ? (1 << blockMinX) : 3;
+    const int touchedBlocks = ((blockMinY == 0) ? blockColumns : 0) | ((blockMaxY == 1) ? blockColumns << 2 : 0);
+
+    int visibleBlocks = touchedBlocks;
+    if (int testBlocks = touchedBlocks & hiz->FullBlocks)
     {
-        RENDER_STATS_ADD(TilesHiZCulled, 1);
-        return;
+        const float vertexZMin = min3(planes->Z[0], planes->Z[1], planes->Z[2]);
+        for (int block = 0; block < HIZ_BLOCKS_PER_TILE; ++block)
+        {
+            if (!(testBlocks & (1 << block))) {
+                continue;
+            }
+
+            const int originX = tileMinX + (block & 1) * HIZ_BLOCK_SIZE;
+            const int originY = tileMinY + (block >> 1) * HIZ_BLOCK_SIZE;
+
+            vec4i blockBounds;
+            blockBounds[0] = max(bounds[0], originX);
+            blockBounds[1] = max(bounds[1], originY);
+            blockBounds[2] = min(bounds[2], originX + HIZ_BLOCK_SIZE);
+            blockBounds[3] = min(bounds[3], originY + HIZ_BLOCK_SIZE);
+
+            const float zMin = max(BoundsZMin(setup, &edges, planes->Z, blockBounds), vertexZMin) - HIZ_EPSILON;
+            if (zMin <= hiz->ZMax[block] && (hiz->DirtyBlocks & (1 << block)))
+            {
+                hiz->ZMax[block] = BlockDepthMax(tileDepth + block * HIZ_BLOCK_PIXELS);
+                hiz->DirtyBlocks &= ~(1 << block);
+            }
+
+            if (zMin > hiz->ZMax[block]) {
+                visibleBlocks &= ~(1 << block);
+            }
+        }
+
+        if (visibleBlocks == 0)
+        {
+            RASTER_STATS_ADD(stats, TilesHiZCulled, 1);
+            return;
+        }
+#if PJD_USE_RENDER_STATS
+        const int culledBlocks = touchedBlocks & ~visibleBlocks;
+        RASTER_STATS_ADD(stats, BlockHiZCulled, (culledBlocks & 1) + ((culledBlocks >> 1) & 1) + (culledBlocks >> 2) & 1) + ((culledBlocks >> 3) & 1);
+#endif
     }
 
 #if DEBUG_TILE_CLASSIFICATION
     TouchTile(tileIndex, fullCoverage ? TileCoverage::TILE_FULL_COVERAGE : TileCoverage::TILE_PARTIAL_COVERAGE);
 #endif
 
-    TriEdges edges;
-    TriSetupComputeEdges(setup, &edges);
+    uint64_t coverage[HIZ_BLOCKS_PER_TILE] = {};
 
     if (fullCoverage)
     {
-        RENDER_STATS_ADD(TilesFull, 1);
-        if (state->OpaqueOutput) RasterizeQuadLinearEdgeIncrement<true, true>(state, setup, &edges, planes, bounds, tileIndex);
-        else RasterizeQuadLinearEdgeIncrement<true, false>(state, setup, &edges, planes, bounds, tileIndex);
-
-#if !ENABLE_CHECKERBOARD_RENDERING
-        if (state->DepthWriteEnabled && !state->ShaderCanDiscard) {
-            tileZMax[tileIndex] = min(tileZMax[tileIndex], maxZ);
-        }
-#endif
+        if (state->OpaqueOutput) RasterizeQuadLinearEdgeIncrement<true, true>(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
+        else RasterizeQuadLinearEdgeIncrement<true, false>(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
     }
     else
     {
-        RENDER_STATS_ADD(TilesPartial, 1);
-        if (state->OpaqueOutput) RasterizeQuadLinearEdgeIncrement<false, true>(state, setup, &edges, planes, bounds, tileIndex);
-        else RasterizeQuadLinearEdgeIncrement<false, false>(state, setup, &edges, planes, bounds, tileIndex);
+        if (state->OpaqueOutput) RasterizeQuadLinearEdgeIncrement<false, true>(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
+        else RasterizeQuadLinearEdgeIncrement<false, false>(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
+    }
+
+    for (int block = 0; block < HIZ_BLOCKS_PER_TILE; ++block)
+    {
+        if (coverage[block] == 0) {
+            continue;
+        }
+
+        if (!(hiz->FullBlocks & (1 << block)))
+        {
+            hiz->Coverage[block] |= coverage[block];
+            if (hiz->Coverage[block] != ~0ull) {
+                continue;
+            }
+
+            hiz->FullBlocks |= 1 << block;
+        }
+
+        hiz->DirtyBlocks |= 1 << block;
     }
 }
 
@@ -573,6 +697,7 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
 {
     const ExportTriangle* triangles = (const ExportTriangle*)context;
     const DrawCallState* state = NULL;
+    RasterStats stats = {};
 
     for (int i = tileIndexStart; i < tileIndexEnd; ++i)
     {
@@ -591,9 +716,16 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
                 CurrentDrawState = triangleState;
             }
 
-            DrawTriangle(triangle, state, i, (entry & TILE_BIN_FULL_COVERAGE) != 0);
+            DrawTriangle(triangle, state, i, (entry & TILE_BIN_FULL_COVERAGE) != 0, &stats);
         }
     }
+
+    RENDER_STATS_ADD(TilesHiZCulled, stats.TilesHiZCulled);
+    RENDER_STATS_ADD(BlocksHiZCulled, stats.BlocksHiZCulled);
+    RENDER_STATS_ADD(TilesFull, stats.TilesFull);
+    RENDER_STATS_ADD(TilesPartial, stats.TilesPartial);
+    RENDER_STATS_ADD(QuadsDepthRejected, stats..QuadsDepthRejected);
+    RENDER_STATS_ADD(QuadsShaded, stats.QuadsShaded);
 }
 
 void RunRasterizeTriangles(bool parallelize, const ExportTriangle* triangles)

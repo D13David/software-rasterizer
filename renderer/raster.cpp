@@ -280,9 +280,7 @@ static void ExecuteClear(rgba8 color)
         depthBuffer[i] = 1.0f;
     }
 
-    for (int i = 0; i < numTiles; ++i) {
-        Ctx.Target.TileZMax[i] = 1.0f;
-    }
+    ++*Ctx.Target.HiZGeneration;
 }
 
 void WriteFramebufferDirect(int offset, rgba8 color)

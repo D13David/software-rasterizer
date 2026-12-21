@@ -136,7 +136,9 @@ static PJD_INLINE void ExportTriangleAttributes(const TriSetup* setup, const Cli
     const float invW1 = v1.ClipSpacePos[3];
     const float invW2 = v2.ClipSpacePos[3];
 
-    out->Z      = SetupAttributePlane(setup, &edges, v0.ClipSpacePos[2], v1.ClipSpacePos[2], v2.ClipSpacePos[2]);
+    out->Z[0]   = v0.ClipSpacePos[2];
+    out->Z[1]   = v1.ClipSpacePos[2];
+    out->Z[2]   = v2.ClipSpacePos[2];
     out->InvW   = SetupAttributePlane(setup, &edges, invW0, invW1, invW2);
     out->UOverW = SetupAttributePlane(setup, &edges, v0.TexCoords[0] * invW0, v1.TexCoords[0] * invW1, v2.TexCoords[0] * invW2);
     out->VOverW = SetupAttributePlane(setup, &edges, v0.TexCoords[1] * invW0, v1.TexCoords[1] * invW1, v2.TexCoords[1] * invW2);

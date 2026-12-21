@@ -17,6 +17,7 @@ RenderStats Stats;
     F(ZeroAreaTris, "Zero Area Tris")                       \
     F(TrianglesRendered, "Tris Rendered")                   \
     F(TilesHiZCulled, "Tiles (Hi-Z Culled)")                \
+    F(BlocksHiZCulled, "Blocks (Hi-Z Culled)")              \
     F(TilesCulled, "Tiles (Culled)")                        \
     F(TilesFull, "Tiles (Full)")                            \
     F(TilesPartial, "Tiles (Partial)")                      \

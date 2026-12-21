@@ -55,6 +55,12 @@
 
 #define ROUND_UP_DIV_INT(x, y) (((x) + (y)-1) / (y))
 
+#define HIZ_BLOCK_SIZE      8
+#define HIZ_BLOCKS_PER_TILE 4
+#define HIZ_BLOCK_PIXELS    (HIZ_BLOCK_SIZE * HIZ_BLOCK_SIZE)
+
+static_assert(TILE_WIDTH == 2 * HIZ_BLOCK_SIZE && TILE_HEIGHT == 2 * HIZ_BLOCK_SIZE, "hi-z expects 2x2 blocks per tile");
+
 // micro tile definition
 #define MAX_TILES           (ROUND_UP_DIV_INT(MAX_RENDER_TARGET_WIDTH, TILE_WIDTH) * ROUND_UP_DIV_INT(MAX_RENDER_TARGET_HEIGHT, TILE_HEIGHT))
 #define TILE_COUNT_X        ROUND_UP_DIV_INT(PJD_FB_WIDTH, TILE_WIDTH)
@@ -90,13 +96,25 @@ struct TextureView
     size_t*     MipOffsets;
 };
 
+struct PJD_ALIGN(64) HiZTile
+{
+    float       ZMax[HIZ_BLOCKS_PER_TILE];
+    uint64_t    Coverage[HIZ_BLOCKS_PER_TILE];
+    uint32_t    FullBlocks;
+    uint32_t    DirtyBlocks;
+    uint32_t    Generation;
+};
+
+static_assert(sizeof(HiZTile) == 64, "HiZTile needs to stay within one cache-line");
+
 struct RenderTargetView
 {
     int         Width;
     int         Height;
     uint32_t*   Color;
     float*      Depth;
-    float*      TileZMax;
+    HiZTile*    HiZ;
+    uint32_t*   HiZGeneration;
 };
 
 struct RasterContext
@@ -194,7 +212,7 @@ struct HalfVertexAttributes
 
 struct ExportAttributes
 {
-    AttrPlane       Z;                      // 12 byte, z / w
+    float           Z[3];                   // 12 byte, z / w
     AttrPlane       InvW;                   // 12 byte, 1 / w
     AttrPlane       UOverW;                 // 12 byte, u / w
     AttrPlane       VOverW;                 // 12 byte, v / w
@@ -496,6 +514,18 @@ static PJD_INLINE bool IsExportedTriangle(const ExportTriangle* tri)
 static PJD_INLINE int EvalEdge(const int edge[3], int x, int y)
 {
     return (int)((int64_t)edge[0] * x + (int64_t)edge[1] * y + edge[2]);
+}
+
+static PJD_INLINE void HiZTileClear(HiZTile* tile, float depth, uint32_t generation)
+{
+    tile->Generation = generation;
+    for (int i = 0; i < HIZ_BLOCKS_PER_TILE; ++i)
+    {
+        tile->ZMax[i] = depth;
+        tile->Coverage[i] = 0;
+    }
+    tile->FullBlocks = 0;
+    tile->DirtyBlocks = 0;
 }
 
 void WriteFramebufferDirect(int offset, rgba8 color);

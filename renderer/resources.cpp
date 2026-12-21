@@ -406,9 +406,10 @@ RenderTargetHandle RenderTargetCreate(Lifetime lifetime, const RenderTargetDesc&
         .Height = (int)desc.Height,
         .Color = ArenaPushArray<uint32_t>(allocator, numPixels, 64),
         .Depth = ArenaPushArray<float>(allocator, numPixels, 64),
-        .TileZMax = ArenaPushArray<float>(allocator, numTiles, 64)
+        .HiZ   = ArenaPushArray<HiZTile>(allocator, numTiles, 64),
+        .HiZGeneration = ArenaPushArray<uint32_t>(allocator, 1, 64)
     };
-    if (view.Color == NULL || view.Depth == NULL || view.TileZMax == NULL)
+    if (view.Color == NULL || view.Depth == NULL || view.HiZ == NULL || view.HiZGeneration == NULL)
     {
         ArenaPopTo(allocator, mark);
         return RenderTargetHandle::INVALID;
@@ -428,8 +429,9 @@ RenderTargetHandle RenderTargetCreate(Lifetime lifetime, const RenderTargetDesc&
         view.Depth[i] = 1.0f;
     }
     for (size_t i = 0; i < numTiles; ++i) {
-        view.TileZMax[i] = 1.0f;
+        HiZTileClear(&view.HiZ[i], 1.0f, 0);
     }
+    *view.HiZGeneration = 0;
 
     slot->View = view;
     slot->Lifetime = ResourcesGetLifetimeId(lifetime);
