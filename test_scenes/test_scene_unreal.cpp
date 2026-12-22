@@ -39,7 +39,7 @@ bool SceneInitialize()
             if (MeshIsValid(mesh)) 
             {
                 MeshSetSurfaceTexture(mesh, 0, TextureLoadFromFile(Lifetime::SCENE, loadInfos[i].skin));
-                MeshPipelines[numMeshes] = PipelineCreate(Lifetime::SCENE, { .Layout = MeshGetInputLayout(mesh), .Filter = TextureFilter::UNREAL });
+                MeshPipelines[numMeshes] = PipelineCreate(Lifetime::SCENE, { .Layout = MeshGetInputLayout(mesh), .Filter = TextureFilter::UNREAL, .DepthWrite = true });
                 Gmesh[numMeshes] = mesh;
                 numMeshes++;
             }
@@ -97,7 +97,7 @@ static void DrawMesh(CommandList* commandList, MeshHandle mesh, PipelineHandle p
     MeshDraw(commandList, mesh, WorldViewProj, true);
 }
 
-void SceneRenderFrame(CommandList* commandList)
+void SceneRenderFrame(CommandList* commandList, RenderTargetHandle renderTarget)
 {
     {
         PROFILE_AUTO("Update Animations");
@@ -122,7 +122,7 @@ void SceneRenderFrame(CommandList* commandList)
     }
 }
 
-void SceneRenderOverlay2D(CommandList* commandList)
+void SceneRenderOverlay2D(CommandList* commandList, RenderTargetHandle renderTarget)
 {
 }
 
