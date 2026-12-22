@@ -492,8 +492,7 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             float dvdy2 = dvdy * dvdy * th2;
 
             float rho2 = max(dudx2 + dvdx2, dudy2 + dvdy2);
-            float mipLevel = 0.5f * Log2Fast(rho2);
-            mipLevel = Clamp(mipLevel, 0.0f, (float)state->Texture.MipLevels - 1);
+            float mipLevel = min(max(0.5f * Log2Fast(rho2) + state->Sampler.MipLODBias, state->LodMin), state->LodMax);
 
             for (int i = 0; i < 4; ++i)
             {

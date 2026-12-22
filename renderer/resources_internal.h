@@ -8,6 +8,7 @@
 #define MAX_MESHES        1024
 #define MAX_INPUT_LAYOUTS  256
 #define MAX_PIPELINES     1024
+#define MAX_SAMPLERS       256
 
 #define MAX_FRAMES_IN_FLIGHT 2
 
@@ -35,5 +36,6 @@ void ResourcesNotUse(LifetimeId, FenceValue fence);
 void ResourcesBeginFrame();
 
 bool RenderTargetResolve(RenderTargetHandle target, struct RenderTargetView* view, LifetimeId* lifetime);
+bool SamplerResolve(SamplerHandle sampler, struct Sampler* state);
 
 #endif // PJD_RENDERER_RESOURCES_INTERNAL_H

@@ -209,6 +209,8 @@ InputLayoutHandle Layout;
 enum Tr3Shader { TR3_SHADER_LIT, TR3_SHADER_LIGHTMAP, TR3_SHADER_ALPHA_TEST, TR3_SHADER_ADDITIVE, TR3_SHADER_COUNT };
 static PipelineHandle Pipelines[TR3_SHADER_COUNT][2];
 
+SamplerHandle SampleBilinear;
+
 static void FillEntityDrawInfo(const int16_t* data, DrawInfo* drawInfo);
 
 template<typename T>
@@ -543,6 +545,10 @@ bool SceneInitialize()
             }
         });
     }
+
+    SampleBilinear = SamplerCreate(Lifetime::SCENE, { 
+        .Filter = SamplerFilter::BILINEAR, .AddressU = TextureAddressMode::CLAMP, .AddressV = TextureAddressMode::CLAMP, .BorderColor = { 0,0,0,0 } 
+    });
 
     if (!LoadTombRaider3Level("C:\\Program Files (x86)\\Steam\\steamapps\\common\\TombRaider (III)\\data\\JUNGLE.TR2")) {
         return false;
@@ -889,6 +895,7 @@ static void RenderBatches(CommandList* commandList, bool depthWrite)
             }
 
             CmdSetTexture(commandList, TexturePage[page]);
+            CmdSetSampler(commandList, SampleBilinear);
 
             CmdDrawTriangleList
             (

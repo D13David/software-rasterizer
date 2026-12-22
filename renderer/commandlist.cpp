@@ -126,6 +126,18 @@ void CmdSetTexture(CommandList* commandList, TextureHandle texture)
     }
 }
 
+void CmdSetSampler(CommandList* commandList, SamplerHandle sampler)
+{
+    Sampler state;
+    if (!SamplerResolve(sampler, &state)) { 
+        state = DefaultSampler;
+    }
+
+    if (auto* cmd = CommandListRecord<CmdDataSetSampler>(commandList)) {
+        cmd->State = state;
+    }
+}
+
 void CmdResolve(CommandList* commandList)
 {
     CommandListRecord<CmdDataResolve>(commandList);

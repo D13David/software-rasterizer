@@ -45,6 +45,7 @@ static bool         FlushInProgress;
 
 static const Pipeline* ExecPipeline;
 static TextureView  ExecTexture;
+static Sampler      ExecSampler;
 static const void*  ExecConstants;
 static float        ExecBlendFactor[4];
 static Target2D     Exec2DTarget;
@@ -313,41 +314,6 @@ void DrawPixelToScreen(int x, int y, rgba8 color)
     ((rgba8*)AcquireFrameBuffer())[y*PJD_FB_WIDTH+x] = color;
 }
 
-rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel)
-{
-    const DrawCallState* state = CurrentDrawState;
-    assert(state != NULL);
-    const TextureView& texture = state->Texture;
-
-    assert(texture.Data != NULL);
-
-    if (state->Filter == TextureFilter::UNREAL)
-    {
-        static constexpr float shift[2][4] =
-        { 
-            { -0.5f, -1.0f,  0.0f,  0.5f },
-            { -1.0f,  0.0f,  0.5f, -0.5f } 
-        };
-        
-        const int index = ((sx & 1) << 1) | (sy & 1);
-        u += shift[0][index] / texture.Width;
-        v += shift[1][index] / texture.Height;
-    }
-
-    u = u - floorf(u);
-    v = v - floorf(v);
-
-    int mip = (int)(mipLevel + 0.5);
-    uint32_t mipWidth = max(1u, texture.Width >> mip);
-    uint32_t mipHeight = max(1u, texture.Height >> mip);
-
-    uint32_t x = (int)(u * mipWidth);
-    uint32_t y = (int)(v * mipHeight);
-
-    rgba8* mipData = (rgba8*)(((uint8_t*)texture.Data) + texture.MipOffsets[mip]);
-    return mipData[y * mipWidth + x];
-}
-
 static void RunDrawTrianglesWireframe(const ExportSpan* spans, int numSpans, rgba8 color)
 {
     const ExportTriangle* triangles = (const ExportTriangle*)ExportBufferBase(ExportBuffer);
@@ -550,7 +516,10 @@ static void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
     state.PixelShader = pipeline->PixelShader;
     state.Constants = ExecConstants;
     state.Texture = ExecTexture;
-    state.Filter = pipeline->Filter;
+    state.Sampler = ExecSampler;
+    float lastMip = (float)(ExecTexture.MipLevels - 1);
+    state.LodMin = min(ExecSampler.MinLOD, lastMip);
+    state.LodMax = min(ExecSampler.MaxLOD, lastMip);
     state.DrawMode = ExecSettings.WireframeOverlay ? DrawMode::WIREFRAME : pipeline->Mode;
     state.DepthWriteEnabled = pipeline->DepthWriteEnabled;
     state.ShaderCanDiscard = pipeline->ShaderCanDiscard;
@@ -741,6 +710,7 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
 
     ExecPipeline = NULL;
     ExecTexture = CheckerboardView;
+    ExecSampler = DefaultSampler;
     ExecConstants = NULL;
     for (float& factor : ExecBlendFactor) {
         factor = 1.0f;
@@ -769,6 +739,9 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
             break;
         case CmdType::SETTEXTURE:
             ExecTexture = ((const CmdDataSetTexture*)ptr)->View;
+            break;
+        case CmdType::SETSAMPLER:
+            ExecSampler = ((const CmdDataSetSampler*)ptr)->State;
             break;
         case CmdType::SETRENDERTARGET:
             ExecuteSetRenderTarget(((const CmdDataSetRenderTarget*)ptr)->Target);

@@ -96,6 +96,23 @@ struct TextureView
     size_t*     MipOffsets;
 };
 
+struct Sampler
+{
+    SamplerFilter       Filter;
+    TextureAddressMode  AddressU;
+    TextureAddressMode  AddressV;
+    rgba8               BorderColor;
+    float               MipLODBias;
+    float               MinLOD;
+    float               MaxLOD;
+    bool                PointWrap;
+};
+
+inline constexpr Sampler DefaultSampler =
+{
+    SamplerFilter::POINT, TextureAddressMode::WRAP, TextureAddressMode::WRAP, 0, 0.0f, 0.0f, SAMPLER_LOD_MAX, true
+};
+
 struct PJD_ALIGN(64) HiZTile
 {
     float       ZMax[HIZ_BLOCKS_PER_TILE];
@@ -149,7 +166,6 @@ struct Pipeline
     PS                PixelShader;
     bool              ShaderCanDiscard;
     bool              DepthWriteEnabled;
-    TextureFilter     Filter;
     DrawMode          Mode;
     OutputMergerState OutputMerger;
     InputLayout       Layout;
@@ -161,7 +177,9 @@ struct DrawCallState
     const void*              Constants;
     const OutputMergerState* OutputMerger;
     TextureView              Texture;
-    TextureFilter            Filter;
+    Sampler                  Sampler;
+    float                    LodMin;
+    float                    LodMax;
     DrawMode                 DrawMode;
     bool                     DepthWriteEnabled;
     bool                     ShaderCanDiscard;

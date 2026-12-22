@@ -40,10 +40,17 @@ struct RenderTargetSlot
     LifetimeId       Lifetime;
 };
 
+struct SamplerSlot
+{
+    Sampler     State;
+    LifetimeId  Lifetime;
+};
+
 PJD_DEFINE_POOL(Buffer, MAX_BUFFERS);
 PJD_DEFINE_POOL(InputLayout, MAX_INPUT_LAYOUTS);
 PJD_DEFINE_POOL(Pipeline, MAX_PIPELINES);
 PJD_DEFINE_POOL(RenderTarget, MAX_RENDER_TARGETS);
+PJD_DEFINE_POOL(Sampler, MAX_SAMPLERS);
 
 static Arena LifetimeMemory[LIFETIME_ID_COUNT];
 static Arena ScratchMemory;
@@ -65,6 +72,7 @@ static void ResetResourcePools()
     MeshPoolReset();
     PipelinePoolReset();
     RenderTargetPoolReset();
+    SamplerPoolReset();
 }
 
 static void ReleaseResourcePools(LifetimeId lifetime)
@@ -75,6 +83,7 @@ static void ReleaseResourcePools(LifetimeId lifetime)
     InputLayoutPoolReleaseLifetime(lifetime);
     PipelinePoolReleaseLifetime(lifetime);
     RenderTargetPoolReleaseLifetime(lifetime);
+    SamplerPoolReleaseLifetime(lifetime);
 }
 
 bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize)
@@ -352,7 +361,6 @@ PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
         pipeline->PixelShader = desc.PixelShader ? desc.PixelShader : ShadePixelDefault;
         pipeline->ShaderCanDiscard = desc.PixelShader ? desc.ShaderCanDiscard : false;
         pipeline->DepthWriteEnabled = desc.DepthWrite;
-        pipeline->Filter = desc.Filter;
         pipeline->Mode = desc.Mode;
         pipeline->OutputMerger = ResolveOutputMerger(desc.BlendState);
         InputLayoutInitialize(&pipeline->Layout, layout->Elements, layout->NumElements);
@@ -461,6 +469,59 @@ bool RenderTargetResolve(RenderTargetHandle renderTarget, RenderTargetView* view
 
     *view = slot->View;
     *lifetime = slot->Lifetime;
+
+    return true;
+}
+
+// ----------------------------------------------------------------------------
+// Render Targets
+// ----------------------------------------------------------------------------
+SamplerHandle SamplerCreate(Lifetime lifetime, const SamplerDesc& desc)
+{
+    if (desc.Filter > SamplerFilter::UNREAL || desc.AddressU > TextureAddressMode::MIRROR_ONCE || desc.AddressV > TextureAddressMode::MIRROR_ONCE)
+    {
+        Trace("sampler with an invalid filter or address mode\n");
+        return SamplerHandle::INVALID;
+    }
+    if (!(desc.MinLOD <= desc.MaxLOD))
+    {
+        Trace("sampler with MinLOD %f above MaxLOD %f\n", desc.MinLOD, desc.MaxLOD);
+        return SamplerHandle::INVALID;
+    }
+
+    SamplerSlot* slot;
+    SamplerHandle handle = SamplerPool.Allocate(&slot);
+    if (handle == SamplerHandle::INVALID)
+    {
+        Trace("sampler pool full (%d samples)\n", MAX_SAMPLERS);
+        return handle;
+    }
+
+    const float* border = desc.BorderColor;
+    slot->State =
+    {
+        .Filter = desc.Filter,
+        .AddressU = desc.AddressU,
+        .AddressV = desc.AddressV,
+        .BorderColor = RGBA8FromColor4(Saturate(border[0]),Saturate(border[1]),Saturate(border[2]),Saturate(border[3])),
+        .MipLODBias = desc.MipLODBias,
+        .MinLOD = desc.MinLOD,
+        .MaxLOD = desc.MaxLOD,
+        .PointWrap = desc.Filter == SamplerFilter::POINT && desc.AddressU == TextureAddressMode::WRAP && desc.AddressV == TextureAddressMode::WRAP
+    };
+    slot->Lifetime = ResourcesGetLifetimeId(lifetime);
+
+    return handle;
+}
+
+bool SamplerResolve(SamplerHandle sampler, struct Sampler* state)
+{
+    const SamplerSlot* slot = SamplerPool.Get(sampler);
+    if (slot == NULL) {
+        return false;
+    }
+
+    *state = slot->State;
 
     return true;
 }

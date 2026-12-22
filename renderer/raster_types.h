@@ -11,6 +11,7 @@ PJD_DEFINE_HANDLE(Mesh)
 PJD_DEFINE_HANDLE(InputLayout);
 PJD_DEFINE_HANDLE(Pipeline);
 PJD_DEFINE_HANDLE(RenderTarget);
+PJD_DEFINE_HANDLE(Sampler);
 
 #define MAX_INPUT_ELEMENTS          8
 
@@ -20,6 +21,8 @@ PJD_DEFINE_HANDLE(RenderTarget);
 #define MAX_SWAPCHAIN_BUFFERS       3
 
 #define MAX_DRAW_CONSTANTS          256
+
+#define SAMPLER_LOD_MAX 1000.0f
 
 typedef uint8_t LifetimeId;
 
@@ -87,10 +90,32 @@ struct InputElementDescriptor
 
 static const uint32_t APPEND_ALIGNED_ELEMENT = uint32_t(-1);
 
-enum class TextureFilter
+enum class SamplerFilter : uint8_t
 {
-    NEAREST,
+    POINT,
+    BILINEAR,
+    TRILINEAR,
     UNREAL
+};
+
+enum class TextureAddressMode : uint8_t
+{
+    WRAP,
+    MIRROR,
+    CLAMP,
+    BORDER,
+    MIRROR_ONCE
+};
+
+struct SamplerDesc
+{
+    SamplerFilter      Filter = SamplerFilter::POINT;
+    TextureAddressMode AddressU = TextureAddressMode::WRAP;
+    TextureAddressMode AddressV = TextureAddressMode::WRAP;
+    float              MipLODBias = 0.0f;
+    float              BorderColor[4] = { 0.0f,0.0f,0.0f,0.0f };
+    float              MinLOD = 0.0f;
+    float              MaxLOD = SAMPLER_LOD_MAX;
 };
 
 enum class DrawMode
@@ -189,7 +214,6 @@ struct PipelineDesc
     PS                PixelShader = NULL;
     bool              ShaderCanDiscard = false;
     InputLayoutHandle Layout = {};
-    TextureFilter     Filter = TextureFilter::NEAREST;
     DrawMode          Mode = DrawMode::SOLID;
     bool              DepthWrite = false;
     BlendDesc         BlendState = {};
