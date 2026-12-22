@@ -19,6 +19,8 @@
 #define MAX_BATCH_VERTICES  60000
 #define MAX_ADDITIVE_BATCH_VERTICES 8192
 
+#define ATLAS_MIP_LEVELS 4
+
 #define FIXED_8_8(value) (((value) >> 8) + (value & 0xff) / 256.0f) 
 #define TO_FIXED_8_8(value) ((int16_t)((value) * 256.0f))
 
@@ -274,7 +276,7 @@ static void LoadTextureAtlases(FILE* fp)
 
         //WriteToTgaFile(Format("atlas%d.tga", i), 256, 256, (uint8_t*)&buffer[0]);
 
-        TexturePage[i] = TextureCreateFromMemory(Lifetime::SCENE, buffer, 256, 256, true);
+        TexturePage[i] = TextureCreateFromMemory(Lifetime::SCENE, buffer, 256, 256, { .Filter = TextureMipFilter::BOX_BLACK_TRANSPARENT, .MaxLevels = ATLAS_MIP_LEVELS });
     }
 
     TexturePage[MAX_TEXTURE_PAGES] = TextureCreateColor(Lifetime::SCENE, RGBA(255, 255, 255, 255));

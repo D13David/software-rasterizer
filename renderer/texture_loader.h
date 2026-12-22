@@ -4,10 +4,26 @@
 #include "renderer/raster_types.h"
 #include "math/mathlib.h"
 
+enum class TextureMipFilter : uint8_t
+{
+    DEFAULT,
+    BOX,
+    BOX_BLACK_TRANSPARENT
+};
+
+struct TextureMipDesc
+{
+    TextureMipFilter Filter = TextureMipFilter::DEFAULT;
+    int              MaxLevels = INT_MAX;
+};
+
+constexpr TextureMipDesc GEN_MIPS_OFF = { .MaxLevels = -1 };
+constexpr TextureMipDesc GEN_MIPS_DEFAULT = { };
+
 TextureHandle TextureGetCheckerboard();
 TextureHandle TextureCreate(Lifetime lifetime, int width, int height);
 TextureHandle TextureCreateColor(Lifetime lifetime, rgba8 color);
-TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int width, int height, bool generateMips = true);
+TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int width, int height, const TextureMipDesc& mipDesc = GEN_MIPS_DEFAULT);
 TextureHandle TextureLoadFromFile(Lifetime lifetime, const char* path);
 
 // private texture resource API

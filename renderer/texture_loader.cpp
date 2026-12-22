@@ -168,14 +168,86 @@ static rgba8 mipLevelDebugValues[20] = {
     COLOR(0.25, 0.25, 0.25),  // Dark Gray
 };
 
-static bool GenerateMipMaps(Arena* allocator, uint8_t* data, TextureView& texture, bool generateMips = true)
+static void DownsampleBoxAlphaWeighted(const rgba8* src, int srcWidth, int srcHeight, rgba8* dst)
+{
+    const int dstWidth = max(1, srcWidth / 2);
+    const int dstHeight = max(1, srcHeight / 2);
+
+    for (int y = 0; y < dstHeight; ++y)
+    {
+        for (int x = 0; x < dstWidth; ++x)
+        {
+            int r = 0, g = 0, b = 0, count = 0;
+            for (int i = 0; i < 4; ++i)
+            {
+                const int sx = min(2 * x + (i & 1), srcWidth - 1);
+                const int sy = min(2 * y + (i >> 1), srcHeight - 1);
+                RGBA_UNPACK(src[sy * srcWidth + sx], sr, sg, sb, sa);
+                r += sr * sa;
+                g += sg * sa;
+                b += sb * sa;
+                count += sa;
+            }
+
+            const uint32_t half = count / 2;
+            const uint32_t color = (count < 2) ? 0 : RGBA_PACK((r + half) / count, (g + half) / count, (b + half) / count, (count + half) / count);
+            dst[y * dstWidth + x] = color;
+        }
+    }
+}
+
+static void DownsampleBoxBlackTransparent(const rgba8* src, int srcWidth, int srcHeight, rgba8* dst)
+{
+    const int dstWidth = max(1, srcWidth / 2);
+    const int dstHeight = max(1, srcHeight / 2);
+
+    for (int y = 0; y < dstHeight; ++y)
+    {
+        for (int x = 0; x < dstWidth; ++x)
+        {
+            int r = 0, g = 0, b = 0, a = 0, count = 0;
+            for (int i = 0; i < 4; ++i)
+            {
+                const int sx = min(2 * x + (i & 1), srcWidth - 1);
+                const int sy = min(2 * y + (i >> 1), srcHeight - 1);
+                const rgba8 texel = src[sy * srcWidth + sx];
+                if (texel == 0) {
+                    continue;
+                }
+
+                RGBA_UNPACK(texel, sr, sg, sb, sa);
+                r += sr * sa;
+                g += sg * sa;
+                b += sb * sa;
+                a += sa;
+                ++count;
+            }
+
+            const uint32_t half = count / 2;
+            const uint32_t color = (count < 2) ? 0 : RGBA_PACK((r + half) / count, (g + half) / count, (b + half) / count, (a + half) / count);
+            dst[y * dstWidth + x] = color;
+        }
+    }
+}
+
+static bool GenerateMipMaps(Arena* allocator, uint8_t* data, TextureView& texture, const TextureMipDesc& desc)
 {
     assert(texture.Data == NULL && "texture already initialized...");
 
-    int minDimension = generateMips ? 1 : max(texture.Width, texture.Height);
-    
     uint32_t maxMipMapLevels;
-    size_t bufferSize = ComputeMipMapSize(texture.Width, texture.Height, 4, minDimension, &maxMipMapLevels);
+    ComputeMipMapSize(texture.Width, texture.Height, 4, 1, &maxMipMapLevels);
+
+    if (desc.MaxLevels < 0) {
+        maxMipMapLevels = 1;
+    }
+    else {
+        maxMipMapLevels = min(maxMipMapLevels, (uint32_t)desc.MaxLevels);
+    }
+
+    size_t bufferSize = 0;
+    for (uint32_t level = 0; level < maxMipMapLevels; ++level) {
+        bufferSize += (size_t)max(1, texture.Width >> level) * max(1, texture.Height >> level) * 4;
+    }
 
     texture.MipOffsets = ArenaPushArray<size_t>(allocator, maxMipMapLevels);
     
@@ -208,7 +280,12 @@ static bool GenerateMipMaps(Arena* allocator, uint8_t* data, TextureView& textur
             ((rgba8*)nextMipMap)[i] = mipLevelDebugValues[level];
         }
 #else
-        stbir_resize(prevMipMap, w, h, 0, nextMipMap, w / 2, h / 2, 0, STBIR_RGBA, STBIR_TYPE_UINT8, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT);
+        if (desc.Filter == TextureMipFilter::BOX) {
+            DownsampleBoxAlphaWeighted((const rgba8*)prevMipMap, w, h, (rgba8*)nextMipMap);
+        }
+        else {
+            stbir_resize(prevMipMap, w, h, 0, nextMipMap, w / 2, h / 2, 0, STBIR_RGBA, STBIR_TYPE_UINT8, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT);
+        }
 #endif
         w /= 2; h /= 2;
 
@@ -243,7 +320,7 @@ static TextureHandle CreateCheckerboard(Lifetime lifetime, int width, int height
         }
     }
 
-    return TextureCreateFromMemory(lifetime, buffer, width, height, true);
+    return TextureCreateFromMemory(lifetime, buffer, width, height, GEN_MIPS_DEFAULT);
 }
 
 TextureHandle TextureGetCheckerboard()
@@ -256,7 +333,7 @@ TextureHandle TextureCreate(Lifetime lifetime, int width, int height)
     if (width <= 0 || height <= 0) {
         return TextureHandle::INVALID;
     }
-    return TextureCreateFromMemory(lifetime, NULL, width, height, false);
+    return TextureCreateFromMemory(lifetime, NULL, width, height, GEN_MIPS_OFF);
 }
 
 TextureHandle TextureCreateColor(Lifetime lifetime, rgba8 color)
@@ -268,10 +345,10 @@ TextureHandle TextureCreateColor(Lifetime lifetime, rgba8 color)
         buffer[i] = color;
     }
 
-    return TextureCreateFromMemory(lifetime, buffer, size, size, true);
+    return TextureCreateFromMemory(lifetime, buffer, size, size, GEN_MIPS_DEFAULT);
 }
 
-TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int width, int height, bool generateMips /*= true*/)
+TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int width, int height, const TextureMipDesc& mipDesc /*= GEN_MIPS_DEFAULT*/)
 {
     ArenaScope scope(ResourcesGetScratchMemory());
 
@@ -284,7 +361,7 @@ TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int w
     Arena* allocator = ResourcesGetMemory(lifetime);
     size_t mark = ArenaMark(allocator);
 
-    if (!GenerateMipMaps(allocator, (uint8_t*)rgba, view, generateMips))
+    if (!GenerateMipMaps(allocator, (uint8_t*)rgba, view, mipDesc))
     {
         ArenaPopTo(allocator, mark);
         return TextureHandle::INVALID;
@@ -314,7 +391,7 @@ TextureHandle TextureLoadFromFile(Lifetime lifetime, const char* path)
         return TextureHandle::INVALID;
     }
 
-    return TextureCreateFromMemory(lifetime, loadingBuffer, width, height, true);
+    return TextureCreateFromMemory(lifetime, loadingBuffer, width, height, GEN_MIPS_DEFAULT);
 }
 
 bool TextureGetSize(TextureHandle texture, int* width, int* height)
