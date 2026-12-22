@@ -29,7 +29,7 @@ static void ResolveTiles(size_t id, int startTile, int endTile, void* context)
             continue;
         }
 
-        uint32_t scratch[TILE_WIDTH * TILE_HEIGHT];
+        alignas(64) uint32_t scratch[TILE_WIDTH * TILE_HEIGHT];
 
         for (int pos = 0; pos < PixelsPerTile; ++pos)
         {
@@ -113,12 +113,8 @@ void DrawPixel(int x, int y, rgba8 color)
         return;
     }
     assert(x < PJD_FB_WIDTH && y < PJD_FB_HEIGHT);
-#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
     int tx = x / TILE_WIDTH;
     int ty = y / TILE_HEIGHT;
-    int offset = ((ty * TILE_COUNT_X + tx) * (TILE_WIDTH * TILE_HEIGHT)) + CoordToTileIndex[y - ty * TILE_WIDTH][x - tx * TILE_HEIGHT];
-#else
-    int offset = y * PJD_FB_WIDTH + x;
-#endif
+    int offset = ((ty * TILE_COUNT_X + tx) * (TILE_WIDTH * TILE_HEIGHT)) + CoordToTileIndex[y - ty * TILE_HEIGHT][x - tx * TILE_WIDTH];
     WriteFramebufferDirect(offset, color);
 }

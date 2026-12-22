@@ -10,9 +10,6 @@
 // enable checkerboard rendering (prototype)
 #define ENABLE_CHECKERBOARD_RENDERING 0
 
-// enable tiled framebuffer layout
-#define ENABLE_TILED_FRAMEBUFFER_LAYOUT 1
-
 #if PJD_DEBUG_VIEW_ENABLED
     // enable for rendering color coded mip-map levels
     #define DEBUG_MIP_LEVELS 1
@@ -28,20 +25,11 @@
     #define DEBUG_TILE_CLASSIFICATION 0
 #endif
 
-#if ENABLE_TILED_FRAMEBUFFER_LAYOUT && ENABLE_CHECKERBOARD_RENDERING
-#   error "nope"
-#endif
-
 #define PJD_FB_WIDTH    Ctx.Target.Width
 #define PJD_FB_HEIGHT   Ctx.Target.Height
 
-#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
 #define TILE_WIDTH          16
 #define TILE_HEIGHT         16
-#else
-#define TILE_WIDTH          64
-#define TILE_HEIGHT         16
-#endif // ENABLE_TILED_FRAMEBUFFER_LAYOUT
 
 // binning storage
 #define MACRO_BIN_ARENA_ENTRIES (2 * 1024 * 1024)
@@ -67,11 +55,7 @@ static_assert(TILE_WIDTH == 2 * HIZ_BLOCK_SIZE && TILE_HEIGHT == 2 * HIZ_BLOCK_S
 #define TILE_COUNT_X        ROUND_UP_DIV_INT(PJD_FB_WIDTH, TILE_WIDTH)
 #define TILE_COUNT_Y        ROUND_UP_DIV_INT(PJD_FB_HEIGHT, TILE_HEIGHT)
 
-#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
 #define FRAME_BUFFER_PIXEL_COUNT (TILE_COUNT_X * TILE_COUNT_Y * TILE_WIDTH * TILE_HEIGHT)
-#else
-#define FRAME_BUFFER_PIXEL_COUNT (PJD_FB_WIDTH * PJD_FB_HEIGHT)
-#endif
 
 // macro tile definition
 #define MACRO_TILE_SIZE_IN_TILES 8

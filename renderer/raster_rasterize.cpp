@@ -48,12 +48,14 @@ static PJD_INLINE rgba8 ShadePixel(const DrawCallState* state, float mipLevel, c
 }
 
 template<bool opaque>
-static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMask, const int writeIndex[4], float mipLevel, const Interpolants interpolants[4] DEBUG_VIEW_ONLY_ARG(DebugParams params), int bufferOffset = 0)
+static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMask, int quadIndex, float mipLevel, const Interpolants interpolants[4] DEBUG_VIEW_ONLY_ARG(DebugParams params), int bufferOffset = 0)
 {
     float* depthBuffer = (float*)Ctx.Target.Depth;
+    rgba8* colorBuffer = (rgba8*)Ctx.Target.Color;
 
     for (int i = 0; i < 4; ++i)
     {
+        const int writeIndex = quadIndex + i;
         if (!(tileCoverageMask & (1 << i))) {
             continue;
         }
@@ -65,23 +67,33 @@ static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMas
             if (!discard)
             {
                 if (state->DepthWriteEnabled) {
-                    depthBuffer[writeIndex[i]] = I(i, z);
+                    depthBuffer[writeIndex] = I(i, z);
                 }
-                WriteFramebufferDirect(writeIndex[i], color);
+                WriteFramebufferDirect(writeIndex, color);
             }
         }
         else
         {
-            rgba8* colorBuffer = (rgba8*)Ctx.Target.Color;
-            if (!discard && MergeOutput(state, I(i, px), I(i, py), color, &colorBuffer[writeIndex[i]]))
+            if (!discard && MergeOutput(state, I(i, px), I(i, py), color, &colorBuffer[writeIndex]))
             {
                 if (state->DepthWriteEnabled) {
-                    depthBuffer[writeIndex[i]] = I(i, z);
+                    depthBuffer[writeIndex] = I(i, z);
                 }
             }
         }
     }
 }
+
+static PJD_INLINE __m128 PlaneEval4(const AttrPlane& plane, __m128 dx, __m128 dy)
+{
+    return _mm_add_ps(_mm_set1_ps(plane.Value), _mm_add_ps(_mm_mul_ps(_mm_set1_ps(plane.Ddx), dx), _mm_mul_ps(_mm_set1_ps(plane.Ddy), dy)));
+}
+
+static_assert(offsetof(Interpolants, u) == offsetof(Interpolants, z) + 4 && offsetof(Interpolants, v) == offsetof(Interpolants, z) + 8
+    && offsetof(Interpolants, nx) == offsetof(Interpolants, z) + 12, "quad raterizer stores z, u, v, nx with one 16 byte store");
+
+static_assert(offsetof(Interpolants, nz) == offsetof(Interpolants, ny) + 4 && offsetof(Interpolants, r) == offsetof(Interpolants, ny) + 8
+    && offsetof(Interpolants, g) == offsetof(Interpolants, ny) + 12, "quad raterizer stores ny, nz, r, g with one 16 byte store");
 
 static PJD_INLINE float PlaneOffsetX(const TriSetup* setup, int x)
 {
@@ -139,6 +151,14 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
 
     const float* depthBuffer = (const float*)Ctx.Target.Depth;
 
+    const __m128i edgeStep0 = _mm_setr_epi32(0, A12, B12, A12 + B12);
+    const __m128i edgeStep1 = _mm_setr_epi32(0, A20, B20, A20 + B20);
+    const __m128i edgeStep2 = _mm_setr_epi32(0, A01, B01, A01 + B01);
+    const __m128 zStepX = _mm_setr_ps(0.0f, zDdx, 0.0f, zDdx);
+    const __m128 zStepY = _mm_setr_ps(0.0f, 0.0f, zDdy, zDdy);
+    const __m128 laneX = _mm_setr_ps(0.0f, 1.0f, 0.0f, 1.0f);
+    const __m128 laneY = _mm_setr_ps(0.0f, 0.0f, 1.0f, 1.0f);
+
 #if PJD_USE_RENDER_STATS
     int quadsDepthRejected = 0;
     int quadsShaded = 0;
@@ -162,23 +182,14 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
                 continue;
             }
 
-            Interpolants interpolants[4];
-
             int tileCoverageMask = 0xf;
             if constexpr (!fullyCovered)
             {
-                const int cx[4][3] =
-                {
-                    { cx0Row,             cx1Row,             cx2Row             },
-                    { cx0Row + A12,       cx1Row + A20,       cx2Row + A01       },
-                    { cx0Row + B12,       cx1Row + B20,       cx2Row + B01       },
-                    { cx0Row + A12 + B12, cx1Row + A20 + B20, cx2Row + A01 + B01 }
-                };
+                const __m128i e0 = _mm_add_epi32(_mm_set1_epi32(cx0Row), edgeStep0);
+                const __m128i e1 = _mm_add_epi32(_mm_set1_epi32(cx1Row), edgeStep1);
+                const __m128i e2 = _mm_add_epi32(_mm_set1_epi32(cx2Row), edgeStep2);
+                tileCoverageMask = ~_mm_movemask_ps(_mm_castsi128_ps(_mm_or_si128(_mm_or_si128(e0, e1), e2))) & 0xf;
 
-                tileCoverageMask = 0;
-                for (int i = 0; i < 4; ++i) {
-                    tileCoverageMask |= ((cx[i][0] | cx[i][1] | cx[i][2]) >= 0) << i;
-                }
                 if (tileCoverageMask == 0) {
                     continue;
                 }
@@ -187,36 +198,13 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             tileCoverageMask &= (FrameRect & 1) ? 0b0110 : 0b1001;
 #endif // ENABLE_CHECKERBOARD_RENDERING
 
-#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
             const int quadIndex = tileOffset + CoordToTileIndex[y - tileMinY][x - tileMinX];
-#endif // ENABLE_TILED_FRAMEBUFFER_LAYOUT
 
             const float qx = (float)(x - bounds[0]);
 
             const float zQuad = zBase + (float)cx1Row * zScale1 + (float)cx2Row * zScale2;
-
-            float ox[4], oy[4];
-            int index[4];
-            for (int i = 0; i < 4; ++i)
-            {
-                ox[i] = qx + (float)(i & 1);
-                oy[i] = qy + (float)(i >> 1);
-
-                I(i,px) = x + (i & 1);
-                I(i,py) = y + (i >> 1);
-
-                I(i, z) = zQuad + ((i & 1) ? zDdx : 0.0f) + ((i >> 1) ? zDdy : 0.0f);
-
-#if ENABLE_TILED_FRAMEBUFFER_LAYOUT
-                index[i] = quadIndex + i;
-#else
-                index[i] = I(i, py) * PJD_FB_WIDTH + I(i, px);
-#endif
-                const bool tileCovered = (tileCoverageMask & (1 << i));
-                if (tileCovered && !(I(i, z) < depthBuffer[index[i]])) {
-                    tileCoverageMask &= ~(1 << i);
-                }
-            }
+            const __m128 z = _mm_add_ps(_mm_add_ps(_mm_set1_ps(zQuad), zStepX), zStepY);
+            tileCoverageMask &= _mm_movemask_ps(_mm_cmplt_ps(z, _mm_load_ps(depthBuffer + quadIndex)));
 
             if (tileCoverageMask == 0)
             {
@@ -244,9 +232,6 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             float dvdx = (pv.Ddx - centerV * pw.Ddx) * centerW;
             float dvdy = (pv.Ddy - centerV * pw.Ddy) * centerW;
 
-            const float tw2 = state->Texture.Width * state->Texture.Width;
-            const float th2 = state->Texture.Height * state->Texture.Height;
-
             float dudx2 = dudx * dudx * tw2;
             float dudy2 = dudy * dudy * tw2;
             float dvdx2 = dvdx * dvdx * th2;
@@ -255,26 +240,37 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             float rho2 = max(dudx2 + dvdx2, dudy2 + dvdy2);
             float mipLevel = min(max(0.5f * Log2Fast(rho2) + state->Sampler.MipLODBias, state->LodMin), state->LodMax);
 
+            const __m128 dx = _mm_add_ps(_mm_set1_ps(qx), laneX);
+            const __m128 dy = _mm_add_ps(_mm_set1_ps(qy), laneY);
+
+            const __m128 w = _mm_div_ps(_mm_set1_ps(1.0f), PlaneEval4(pw, dx, dy));
+            __m128 u = _mm_mul_ps(PlaneEval4(pu, dx, dy), w);
+            __m128 v = _mm_mul_ps(PlaneEval4(pv, dx, dy), w);
+            __m128 nx = PlaneEval4(pnx, dx, dy);
+            __m128 ny = PlaneEval4(pny, dx, dy);
+            __m128 nz = PlaneEval4(pnz, dx, dy);
+            __m128 r = PlaneEval4(pr, dx, dy);
+            __m128 g = PlaneEval4(pg, dx, dy);
+            __m128 b = PlaneEval4(pb, dx, dy);
+
+            __m128 zt = z;
+            _MM_TRANSPOSE4_PS(zt, u, v, nx);
+            _MM_TRANSPOSE4_PS(ny, nz, r, g);
+
+            Interpolants interpolants[4];
+            _mm_storeu_ps(&interpolants[0].z, zt); _mm_storeu_ps(&interpolants[0].ny, ny);
+            _mm_storeu_ps(&interpolants[1].z, u);  _mm_storeu_ps(&interpolants[1].ny, nz);
+            _mm_storeu_ps(&interpolants[2].z, v);  _mm_storeu_ps(&interpolants[2].ny, r);
+            _mm_storeu_ps(&interpolants[3].z, nx); _mm_storeu_ps(&interpolants[3].ny, g);
+
+            alignas(16) float blue[4];
+            _mm_store_ps(blue, b);
+
             for (int i = 0; i < 4; ++i)
             {
-                if (!(tileCoverageMask & (1 << i))) {
-                    continue;
-                }
-
-                const float dx = ox[i];
-                const float dy = oy[i];
-
-                const float w = 1.0f / PlaneEval(pw, dx, dy);
-                I(i, u) = PlaneEval(pu, dx, dy) * w;
-                I(i, v) = PlaneEval(pv, dx, dy) * w;
-
-                I(i, nx) = PlaneEval(pnx, dx, dy);
-                I(i, ny) = PlaneEval(pny, dx, dy);
-                I(i, nz) = PlaneEval(pnz, dx, dy);
-
-                I(i, r) = PlaneEval(pr, dx, dy);
-                I(i, g) = PlaneEval(pg, dx, dy);
-                I(i, b) = PlaneEval(pb, dx, dy);
+                I(i, px) = (uint16_t)(x + (i & 1));
+                I(i, py) = (uint16_t)(y + (i >> 1));
+                I(i, b)  = blue[i];
             }
 
 #if PJD_DEBUG_VIEW_ENABLED
@@ -285,7 +281,7 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             ++quadsShaded;
 #endif
 
-            ShadeQuad<opaque>(state, tileCoverageMask, index, mipLevel, interpolants DEBUG_VIEW_ONLY_ARG(debugParams), tileOffset);
+            ShadeQuad<opaque>(state, tileCoverageMask, quadIndex, mipLevel, interpolants DEBUG_VIEW_ONLY_ARG(debugParams), tileOffset);
         }
 
         cy0 += 2 * B12;

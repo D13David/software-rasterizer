@@ -14,10 +14,6 @@
 #define EXPORT_BUFFER_MAX_REGIONS (EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8))
 #define THREAD_POOL_MAX_JOBS (1024 * 32)
 
-#if !ENABLE_TILED_FRAMEBUFFER_LAYOUT
-#   error "render targets are tiled"
-#endif
-
 static_assert(MAX_RENDER_TARGET_WIDTH* SUBPIXEL_SCALE <= INT16_MAX && MAX_RENDER_TARGET_HEIGHT * SUBPIXEL_SCALE <= INT16_MAX, "screen positions are 16 bit fixed point");
 
 RasterContext       Ctx;
