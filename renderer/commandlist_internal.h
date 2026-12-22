@@ -149,12 +149,6 @@ void CommandListInitialize(CommandList* list, void* memory, size_t capacity);
 //-----------------------------------------------------------------------------
 // Render Thread
 //-----------------------------------------------------------------------------
-struct ExecuteSettings
-{
-    bool        WireframeOverlay;
-    uint8_t     DebugMode;
-};
-
 void RenderThreadStart(int swapChainImageCount);
 void RenderThreadStop();
 void RenderThreadBeginFrame();

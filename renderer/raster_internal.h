@@ -2,6 +2,7 @@
 #define PJD_RENDERER_RASTER_INTERNAL_H
 
 #include "renderer/raster.h"
+#include "renderer/raster2d.h"
 #include "renderer/raster_debug.h"
 #include "renderer/render_stats.h"
 #include "math/half.h"
@@ -566,5 +567,64 @@ inline rgba8 ShadePixelDefault(float mipLevel, const Interpolants* interp, const
 {
     return SampleTextureLod(interp->px, interp->py, interp->u, interp->v, mipLevel);
 }
+
+// raster common
+extern TextureView  CheckerboardView;
+
+// raster backend
+bool HasRenderTarget();
+uint32_t* AcquireFrameBuffer();
+void ExecuteSetRenderTarget(const RenderTargetView& target);
+void ExecuteClear(rgba8 color);
+
+extern uint32_t*    SwapChainBuffers[MAX_SWAPCHAIN_BUFFERS];
+extern int          SwapChainHeight;
+extern int          SwapChainWidth;
+extern int          SwapChainBufferCount;
+extern uint32_t*    FrameBuffer;
+
+// raster draw
+struct ExecuteSettings
+{
+    bool        WireframeOverlay;
+    uint8_t     DebugMode;
+};
+
+void ExecuteDrawTriangleList(const struct CmdDataDrawTriangleList* cmd);
+void FlushPendingDraws(bool resetExportBuffer);
+
+extern const Pipeline* ExecPipeline;
+extern TextureView     ExecTexture;
+extern Sampler         ExecSampler;
+extern const void*     ExecConstants;
+extern float           ExecBlendFactor[4];
+extern Target2D        Exec2DTarget;
+extern ExecuteSettings ExecSettings;
+extern bool            IsExecuting;
+
+extern VertexTransformDraw  BatchDraws[MAX_DRAWS_PER_FLUSH];
+extern VertexTransformChunk BatchChunks[MAX_VERTEX_TRANSFORM_CHUNKS];
+#if PJD_USE_RENDER_STATS
+extern VertexTransformStats BatchChunkStats[MAX_VERTEX_TRANSFORM_CHUNKS];
+#endif // PJD_USE_RENDER_STATS
+extern VertexTransformBatch Batch;
+extern int                  TransformedChunks;
+
+extern uint32_t         NumPendingDraws;
+extern bool             PendingWireframe;
+extern bool             FlushInProgress;
+
+// raster output merger
+bool MergeOutput(const DrawCallState* state, int x, int y, rgba8 color, rgba8* target);
+
+// raster resolve
+void ExecuteResolveFrameBuffer();
+void ExecuteResolveToTexture(const TextureView& view);
+void DrawPixel(int x, int y, rgba8 color);
+
+// raster debug
+void TouchTile(int tileIndex, TileCoverage coverage);
+rgba8 DebugViewScreenSpaceDerivatives(float dudx, float dudy, float dvdx, float dvdy);
+rgba8 DebugViewMipLevel(float mipLevel);
 
 #endif // PJD_RENDERER_RASTER_INTERNAL_H

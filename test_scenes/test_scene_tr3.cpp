@@ -895,7 +895,7 @@ static void RenderBatches(CommandList* commandList, bool depthWrite)
             }
 
             CmdSetTexture(commandList, TexturePage[page]);
-            CmdSetSampler(commandList, SampleBilinear);
+            //CmdSetSampler(commandList, SampleBilinear);
 
             CmdDrawTriangleList
             (
