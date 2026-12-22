@@ -38,7 +38,7 @@ static PJD_INLINE __m128 SelectAlpha(__m128 color, __m128 alpha)
     return _mm_blend_ps(color, alpha, 0x8);
 #else
     const __m128 mask = _mm_castsi128_ps(_mm_set_epi32(-1, 0, 0, 0));
-    return _mm_or_ps(_mm_andnot_ps(mask, color), _mm_and_ps(mask_alpha));
+    return _mm_or_ps(_mm_andnot_ps(mask, color), _mm_and_ps(mask, alpha));
 #endif
 }
 
