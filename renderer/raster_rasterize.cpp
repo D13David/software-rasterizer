@@ -160,7 +160,7 @@ static PJD_INLINE __m128 UnpackColor(rgba8 color)
 #if defined (__AVX__)
     const __m128i lanes = _mm_cvtepu8_epi32(_mm_cvtsi32_si128((int)color));
 #else
-    const __m128i ZeroDeviceMemory = _mm_setzero_si128();
+    const __m128i zero = _mm_setzero_si128();
     const __m128i lanes = _mm_unpacklo_epi16(_mm_unpacklo_epi8(_mm_cvtsi32_si128((int)color), zero), zero);
 #endif
     return _mm_mul_ps(_mm_cvtepi32_ps(lanes), _mm_set1_ps(1.0f / 255.0f));
@@ -184,7 +184,7 @@ static PJD_INLINE __m128 SelectAlpha(__m128 color, __m128 alpha)
 #if defined (__AVX__)
     return _mm_blend_ps(color, alpha, 0x8);
 #else
-    const __m128 MaskBlt = _mm_castsi128_ps(_mm_set_epi32(-1, 0, 0, 0));
+    const __m128 mask = _mm_castsi128_ps(_mm_set_epi32(-1, 0, 0, 0));
     return _mm_or_ps(_mm_andnot_ps(mask, color), _mm_and_ps(mask_alpha));
 #endif
 }
@@ -213,6 +213,7 @@ static PJD_INLINE __m128 BlendFactorValue(BlendFactor factor, __m128 src, __m128
     case BlendFactor::BLEND_FACTOR:      return constant;
     case BlendFactor::INV_BLEND_FACTOR:  return _mm_sub_ps(one, constant);
     }
+    return one;
 }
 
 static PJD_INLINE __m128 BlendOperationValue(BlendOperation op, __m128 src, __m128 srcFactor, __m128 dst, __m128 dstFactor)
@@ -652,7 +653,7 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
         }
 #if PJD_USE_RENDER_STATS
         const int culledBlocks = touchedBlocks & ~visibleBlocks;
-        RASTER_STATS_ADD(stats, BlockHiZCulled, (culledBlocks & 1) + ((culledBlocks >> 1) & 1) + (culledBlocks >> 2) & 1) + ((culledBlocks >> 3) & 1);
+        RASTER_STATS_ADD(stats, BlocksHiZCulled, (culledBlocks & 1) + ((culledBlocks >> 1) & 1) + ((culledBlocks >> 2) & 1) + ((culledBlocks >> 3) & 1));
 #endif
     }
 
@@ -724,7 +725,7 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
     RENDER_STATS_ADD(BlocksHiZCulled, stats.BlocksHiZCulled);
     RENDER_STATS_ADD(TilesFull, stats.TilesFull);
     RENDER_STATS_ADD(TilesPartial, stats.TilesPartial);
-    RENDER_STATS_ADD(QuadsDepthRejected, stats..QuadsDepthRejected);
+    RENDER_STATS_ADD(QuadsDepthRejected, stats.QuadsDepthRejected);
     RENDER_STATS_ADD(QuadsShaded, stats.QuadsShaded);
 }
 

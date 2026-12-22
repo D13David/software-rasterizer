@@ -95,7 +95,7 @@ void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline)
 
 void CmdSetConstants(CommandList* commandList, const void* data, size_t size)
 {
-    assert(size <= MAX_DRAW_CONSANTS_SIZE);
+    assert(size <= MAX_DRAW_CONSANTS);
     if (data == NULL || size > MAX_DRAW_CONSTANTS) {
         size = 0;
     }
