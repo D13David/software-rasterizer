@@ -222,13 +222,33 @@ struct RasterizerDesc
     CullMode    CullMode = CullMode::BACK;
 };
 
+enum class ComparisonFunc : uint8_t
+{
+    NONE,
+    NEVER,
+    LESS,
+    EQUAL,
+    LESS_EQUAL,
+    GREATER,
+    NOT_EQUAL,
+    GREATER_EQUAL,
+    ALWAYS
+};
+
+struct DepthStencilDesc
+{
+    bool            DepthEnabled = true;
+    bool            DepthWriteEnabled = true;
+    ComparisonFunc  DepthFunc = ComparisonFunc::LESS;
+};
+
 struct PipelineDesc
 {
     PS                PixelShader = NULL;
     bool              ShaderCanDiscard = false;
-    bool              DepthWrite = false;
     BlendDesc         BlendState = {};
     RasterizerDesc    RasterizerState = {};
+    DepthStencilDesc  DepthStencilState = {};
     InputLayoutHandle Layout = {};
 };
 

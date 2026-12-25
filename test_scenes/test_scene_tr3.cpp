@@ -16,6 +16,7 @@
 #define MAX_TEXTURE_PAGES   32
 #define MAX_TEXTURES        1024*3
 #define MAX_STATIC_OBJECTS  64
+#define MAX_BATCH_SKY_VERTICES 256
 #define MAX_BATCH_VERTICES  60000
 #define MAX_ADDITIVE_BATCH_VERTICES 8192
 
@@ -134,6 +135,7 @@ typedef struct Batch
 
 enum Tr3BatchType
 {
+    TR3_BATCH_SKY,
     TR3_BATCH_OPAQUE,
     TR3_BATCH_ALPHA_TEST,
     TR3_BATCH_ADDITIVE,
@@ -173,6 +175,8 @@ static uint32_t        NumStaticObjects;
 static Tr3Entity       Entities[NUM_ENTITIES];
 static Tr3StaticObject StaticObjects[MAX_STATIC_OBJECTS];
 
+static Vertex       SkyBatchVertices[TRIANGLE_BUCKETS][MAX_BATCH_SKY_VERTICES];
+static uint32_t     SkyBatchIndices[TRIANGLE_BUCKETS][MAX_BATCH_SKY_VERTICES];
 static Vertex       SolidBatchVertices[TRIANGLE_BUCKETS][2][MAX_BATCH_VERTICES];
 static uint32_t     SolidBatchIndices[TRIANGLE_BUCKETS][2][MAX_BATCH_VERTICES];
 static Vertex       AdditiveBatchVertices[TRIANGLE_BUCKETS][MAX_ADDITIVE_BATCH_VERTICES];
@@ -206,8 +210,8 @@ InputElementDescriptor VertexLayout[] = {
 const uint32_t VertexLayoutCount = sizeof(VertexLayout) / sizeof(VertexLayout[0]);
 InputLayoutHandle Layout;
 
-enum Tr3Shader { TR3_SHADER_LIT, TR3_SHADER_LIGHTMAP, TR3_SHADER_ALPHA_TEST, TR3_SHADER_ADDITIVE, TR3_SHADER_COUNT };
-static PipelineHandle Pipelines[TR3_SHADER_COUNT][2];
+enum Tr3Shader { TR3_SHADER_SKY, TR3_SHADER_LIT, TR3_SHADER_LIGHTMAP, TR3_SHADER_ALPHA_TEST, TR3_SHADER_ADDITIVE, TR3_SHADER_COUNT };
+static PipelineHandle Pipelines[TR3_SHADER_COUNT];
 
 SamplerHandle SampleBilinear;
 
@@ -526,25 +530,21 @@ bool SceneInitialize()
         return false;
     }
 
-    for (int depthWrite = 0; depthWrite < 2; ++depthWrite)
-    {
-        Pipelines[TR3_SHADER_LIT][depthWrite] = PipelineCreate({ 
-            .PixelShader = ShadePixel, .Layout = Layout, .DepthWrite = depthWrite != 0 });
-        Pipelines[TR3_SHADER_LIGHTMAP][depthWrite] = PipelineCreate({ 
-            .PixelShader = ShadePixelLM, .Layout = Layout, .DepthWrite = depthWrite != 0 });
-        Pipelines[TR3_SHADER_ALPHA_TEST][depthWrite] = PipelineCreate({ 
-            .PixelShader = ShadePixelAlphaTest, .ShaderCanDiscard = true, .Layout = Layout, .DepthWrite = depthWrite != 0 });
-        Pipelines[TR3_SHADER_ADDITIVE][depthWrite] = PipelineCreate({
-            .PixelShader = ShadePixelAlphaTest, .ShaderCanDiscard = true, .Layout = Layout, .DepthWrite = false,
-            .BlendState = { 
-                .RenderTarget = {
-                .BlendEnable = true,
-                .SrcBlend = BlendFactor::ONE, .DestBlend = BlendFactor::ONE, .BlendOp = BlendOperation::ADD,
-                .SrcBlendAlpha = BlendFactor::ZERO, .DestBlendAlpha = BlendFactor::ONE, .BlendOpAlpha = BlendOperation::ADD 
-                }
-            }
-        });
-    }
+    Pipelines[TR3_SHADER_SKY] = PipelineCreate({.PixelShader = ShadePixel, .Layout = Layout, .DepthStencilState{.DepthFunc = ComparisonFunc::ALWAYS, .DepthWriteEnabled = false}});
+    Pipelines[TR3_SHADER_LIT] = PipelineCreate({ .PixelShader = ShadePixel, .Layout = Layout });
+    Pipelines[TR3_SHADER_LIGHTMAP] = PipelineCreate({ .PixelShader = ShadePixelLM, .Layout = Layout });
+    Pipelines[TR3_SHADER_ALPHA_TEST] = PipelineCreate({ 
+        .PixelShader = ShadePixelAlphaTest, .ShaderCanDiscard = true, .Layout = Layout });
+    Pipelines[TR3_SHADER_ADDITIVE] = PipelineCreate({
+        .PixelShader = ShadePixelAlphaTest, .ShaderCanDiscard = true, .Layout = Layout, .DepthStencilState = { .DepthWriteEnabled = false },
+        .BlendState = {
+            .RenderTarget = {
+            .BlendEnable = true,
+            .SrcBlend = BlendFactor::ONE, .DestBlend = BlendFactor::ONE, .BlendOp = BlendOperation::ADD,
+            .SrcBlendAlpha = BlendFactor::ZERO, .DestBlendAlpha = BlendFactor::ONE, .BlendOpAlpha = BlendOperation::ADD
+            },
+        }
+    });
 
     SampleBilinear = SamplerCreate({ 
         .Filter = SamplerFilter::BILINEAR, .AddressU = TextureAddressMode::CLAMP, .AddressV = TextureAddressMode::CLAMP, .BorderColor = { 0,0,0,0 } 
@@ -670,7 +670,7 @@ static const vec3 DebugColors[15] =
     {1.0f, 1.0f, 1.0f}      // white
 };
 
-static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int16_t idx0, int16_t idx1, int16_t idx2, int16_t surfaceColorValue, bool textured)
+static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int16_t idx0, int16_t idx1, int16_t idx2, int16_t surfaceColorValue, bool textured, int bucketOverride)
 {
     Tr3Texture* texture = NULL;
     uint8_t* defaultColor = NULL;
@@ -700,7 +700,14 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
     uint16_t texturePage = texture->Page;
     const int* pageSize = TexturePageSize[texturePage];
     
-    const Tr3BatchType batchType = texture->Attribute == 2 ? TR3_BATCH_ADDITIVE : (texture->Attribute & 1) ? TR3_BATCH_ALPHA_TEST : TR3_BATCH_OPAQUE;
+    Tr3BatchType batchType;
+    if (bucketOverride != -1) {
+        batchType = (Tr3BatchType)bucketOverride;
+    }
+    else {
+        batchType = texture->Attribute == 2 ? TR3_BATCH_ADDITIVE : (texture->Attribute & 1) ? TR3_BATCH_ALPHA_TEST : TR3_BATCH_OPAQUE;
+    }
+
     Batch& batch = PrimitiveBatches[texturePage][batchType];
 
     assert(batch.NumVertices + 3 <= batch.Capacity);
@@ -783,7 +790,7 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
     batch.Indices[batch.NumIndices++] = baseIndex + 2;
 }
 
-static void BatchTris(const int16_t* vertexBuffer, int stride, int numTris, const Tr3TriFace* tris, bool textured)
+static void BatchTris(const int16_t* vertexBuffer, int stride, int numTris, const Tr3TriFace* tris, bool textured, int bucketOverride)
 {
     for (int i = 0; i < numTris; ++i)
     {
@@ -792,14 +799,14 @@ static void BatchTris(const int16_t* vertexBuffer, int stride, int numTris, cons
         bool doubleSided = tri->Texture & 0x8000;
 
         if (doubleSided) {
-            BatchTri(vertexBuffer, &tri->Vertices[0], stride, 0, 2, 1, tri->Texture, textured);
+            BatchTri(vertexBuffer, &tri->Vertices[0], stride, 0, 2, 1, tri->Texture, textured, bucketOverride);
         }
 
-        BatchTri(vertexBuffer, &tri->Vertices[0], stride, 0, 1, 2, tri->Texture, textured);
+        BatchTri(vertexBuffer, &tri->Vertices[0], stride, 0, 1, 2, tri->Texture, textured, bucketOverride);
     }
 }
 
-static void BatchQuads(const int16_t* vertexBuffer, int stride, int numQuads, const Tr3QuadFace* quads, bool textured)
+static void BatchQuads(const int16_t* vertexBuffer, int stride, int numQuads, const Tr3QuadFace* quads, bool textured, int bucketOverride)
 {
     for (int i = 0; i < numQuads; ++i)
     {
@@ -809,28 +816,28 @@ static void BatchQuads(const int16_t* vertexBuffer, int stride, int numQuads, co
 
         if (doubleSided)
         {
-            BatchTri(vertexBuffer, &quad->Vertices[0], stride, 0, 2, 1, quad->Texture, textured);
-            BatchTri(vertexBuffer, &quad->Vertices[0], stride, 0, 3, 2, quad->Texture, textured);
+            BatchTri(vertexBuffer, &quad->Vertices[0], stride, 0, 2, 1, quad->Texture, textured, bucketOverride);
+            BatchTri(vertexBuffer, &quad->Vertices[0], stride, 0, 3, 2, quad->Texture, textured, bucketOverride);
         }
 
-        BatchTri(vertexBuffer, &quad->Vertices[0], stride, 0, 1, 2, quad->Texture, textured);
-        BatchTri(vertexBuffer, &quad->Vertices[0], stride,  0, 2, 3, quad->Texture, textured);
+        BatchTri(vertexBuffer, &quad->Vertices[0], stride, 0, 1, 2, quad->Texture, textured, bucketOverride);
+        BatchTri(vertexBuffer, &quad->Vertices[0], stride,  0, 2, 3, quad->Texture, textured, bucketOverride);
     }
 }
 
-static void BatchDrawInfo(const DrawInfo* drawInfo)
+static void BatchDrawInfo(const DrawInfo* drawInfo, int bucketOverride)
 {
     if (drawInfo->NumQuads > 0) {
-        BatchQuads(drawInfo->VertexBuffer, drawInfo->Stride, drawInfo->NumQuads, drawInfo->Quads, true);
+        BatchQuads(drawInfo->VertexBuffer, drawInfo->Stride, drawInfo->NumQuads, drawInfo->Quads, true, bucketOverride);
     }
     if (drawInfo->NumTris > 0) {
-        BatchTris(drawInfo->VertexBuffer, drawInfo->Stride, drawInfo->NumTris, drawInfo->Tris, true);
+        BatchTris(drawInfo->VertexBuffer, drawInfo->Stride, drawInfo->NumTris, drawInfo->Tris, true, bucketOverride);
     }
     if (drawInfo->NumColoredQuads > 0) {
-        BatchQuads(drawInfo->VertexBuffer, drawInfo->Stride, drawInfo->NumColoredQuads, drawInfo->ColoredQuads, false);
+        BatchQuads(drawInfo->VertexBuffer, drawInfo->Stride, drawInfo->NumColoredQuads, drawInfo->ColoredQuads, false, bucketOverride);
     }
     if (drawInfo->NumColoredTris > 0) {
-        BatchTris(drawInfo->VertexBuffer, drawInfo->Stride, drawInfo->NumColoredTris, drawInfo->ColoredTris, false);
+        BatchTris(drawInfo->VertexBuffer, drawInfo->Stride, drawInfo->NumColoredTris, drawInfo->ColoredTris, false, bucketOverride);
     }
 }
 
@@ -838,9 +845,10 @@ static void InitializeBatches()
 {
     for (int i = 0; i < TRIANGLE_BUCKETS; ++i)
     {
-        for (int j = 0; j < 2; ++j) {
+        for (int j = 1; j <= 2; ++j) {
             PrimitiveBatches[i][j] = { SolidBatchVertices[i][j], SolidBatchIndices[i][j], MAX_BATCH_VERTICES, 0, 0 };
         }
+        PrimitiveBatches[i][TR3_BATCH_SKY] = { SkyBatchVertices[i], SkyBatchIndices[i], MAX_BATCH_SKY_VERTICES, 0, 0 };
         PrimitiveBatches[i][TR3_BATCH_ADDITIVE] = { AdditiveBatchVertices[i], AdditiveBatchIndices[i], MAX_ADDITIVE_BATCH_VERTICES, 0, 0 };
     }
 }
@@ -875,17 +883,18 @@ static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, con
     return RGBA8Mul(color, vertexColor);
 }
 
-static void RenderBatches(CommandList* commandList, bool depthWrite)
+static void RenderBatches(CommandList* commandList)
 {
     const Tr3Shader shaders[TR3_BATCH_COUNT] =
     {
+        TR3_SHADER_SKY,
         LightmapsOnly ? TR3_SHADER_LIGHTMAP : TR3_SHADER_LIT,
         TR3_SHADER_ALPHA_TEST,
         TR3_SHADER_ADDITIVE
     };
     for (int type = 0; type < TR3_BATCH_COUNT; ++type)
     {
-        CmdSetPipeline(commandList, Pipelines[shaders[type]][depthWrite]);
+        CmdSetPipeline(commandList, Pipelines[shaders[type]]);
 
         for (int page = 0; page < TRIANGLE_BUCKETS; ++page)
         {
@@ -1043,6 +1052,7 @@ static void RenderScene(CommandList* commandList)
     UpdateAnimatedTextures();
 
     DrawInfo drawInfo;
+
 #if RENDER_SKY
     if (Entities[SKYBOX].NumMeshes != 0)
     {
@@ -1058,14 +1068,9 @@ static void RenderScene(CommandList* commandList)
         Matrix4Mul(ObjectScale, ObjectTranslate, ObjectToWorld);
         Matrix4Mul(ObjectToWorld, ViewMatrix, ObjectToView);
 
-        BatchDrawInfo(&drawInfo);
+        BatchDrawInfo(&drawInfo, TR3_BATCH_SKY);
     }
 #endif // RENDER_SKY
-
-    RenderBatches(commandList, false);
-
-    // not ideal :)
-    InitializeBatches();
 
     for (int i = 0; i < NumRooms; ++i)
     {
@@ -1078,7 +1083,7 @@ static void RenderScene(CommandList* commandList)
 
 #if RENDER_WORLD
         // batch room geomtry
-        BatchDrawInfo(&drawInfo);
+        BatchDrawInfo(&drawInfo, -1);
 #endif
 
 #if RENDER_ENTITIES
@@ -1097,32 +1102,13 @@ static void RenderScene(CommandList* commandList)
             if (object->Flags & 2)
             {
                 FillEntityDrawInfo(Meshes[object->Mesh], &drawInfo);
-                BatchDrawInfo(&drawInfo);
+                BatchDrawInfo(&drawInfo, -1);
             }
         }
 #endif
     }
 
-    RenderBatches(commandList, true);
-
-    //RasterMode2D(false);
-    ////for (int i = 0; i < sizeof(roomList) / sizeof(int); ++i)
-    //{
-    //    Tr3Room& room = Rooms[roomList[0]];
-
-    //    //DrawAABB(room.Bounds[0], room.Bounds[1]);
-
-    //    for (int p = 0; p < room.NumPortals; ++p)
-    //    {
-    //        Tr3Portal& portal = room.Portals[p];
-    //        vec3 a = { room.x + portal.ax / WorldScale, -portal.ay / WorldScale, room.z + portal.az / WorldScale };
-    //        vec3 b = { room.x + portal.bx / WorldScale, -portal.by / WorldScale, room.z + portal.bz / WorldScale };
-    //        vec3 c = { room.x + portal.cx / WorldScale, -portal.cy / WorldScale, room.z + portal.cz / WorldScale };
-    //        vec3 d = { room.x + portal.dx / WorldScale, -portal.dy / WorldScale, room.z + portal.dz / WorldScale };
-    //        DrawPlane(a, b, c, d);
-    //    }
-    //}
-    //RasterMode2D(true);
+    RenderBatches(commandList);
 }
 
 static void MouseDelta(vec2i out)

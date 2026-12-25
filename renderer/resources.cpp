@@ -332,6 +332,15 @@ static RasterizerState ResolveRasterizer(const RasterizerDesc& desc)
     return state;
 }
 
+static DepthStencilState ResolveDepthStencil(const DepthStencilDesc& desc)
+{
+    DepthStencilState state = {};
+    state.DepthEnabled = desc.DepthEnabled;
+    state.DepthWriteEnabled = desc.DepthWriteEnabled;
+    state.DepthFunc = desc.DepthFunc;
+    return state;
+}
+
 PipelineHandle PipelineCreate(const PipelineDesc& desc, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     const InputLayout* layout = InputLayoutResolve(desc.Layout);
@@ -361,9 +370,9 @@ PipelineHandle PipelineCreate(const PipelineDesc& desc, AllocationType allocType
     {
         pipeline->PixelShader = desc.PixelShader ? desc.PixelShader : ShadePixelDefault;
         pipeline->ShaderCanDiscard = desc.PixelShader ? desc.ShaderCanDiscard : false;
-        pipeline->DepthWriteEnabled = desc.DepthWrite;
         pipeline->OutputMerger = ResolveOutputMerger(desc.BlendState);
         pipeline->Rasterizer = ResolveRasterizer(desc.RasterizerState);
+        pipeline->DepthStencil = ResolveDepthStencil(desc.DepthStencilState);
         InputLayoutInitialize(&pipeline->Layout, layout->Elements, layout->NumElements);
 
         slot->Data = pipeline;

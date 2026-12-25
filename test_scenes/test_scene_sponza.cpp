@@ -3,9 +3,6 @@
 #include "renderer/texture_loader.h"
 #include "external/thirteen.h"
 
-#define FAST_OBJ_IMPLEMENTATION
-#include "external/fast_obj.h"
-
 #include <vector>
 
 #if PJD_ACTIVE_SCENE == TEST_SCENE_SPONZA

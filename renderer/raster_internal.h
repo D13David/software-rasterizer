@@ -155,13 +155,20 @@ struct RasterizerState
     CullMode        CullMode;
 };
 
+struct DepthStencilState
+{
+    bool            DepthEnabled;
+    bool            DepthWriteEnabled;
+    ComparisonFunc  DepthFunc;
+};
+
 struct Pipeline
 {
     PS                PixelShader;
     bool              ShaderCanDiscard;
-    bool              DepthWriteEnabled;
     OutputMergerState OutputMerger;
     RasterizerState   Rasterizer;
+    DepthStencilState DepthStencil;
     InputLayout       Layout;
 };
 
@@ -171,11 +178,11 @@ struct DrawCallState
     const void*              Constants;
     const OutputMergerState* OutputMerger;
     const RasterizerState*   Rasterizer;
+    const DepthStencilState* DepthStencil;
     TextureView              Texture;
     Sampler                  Sampler;
     float                    LodMin;
     float                    LodMax;
-    bool                     DepthWriteEnabled;
     bool                     ShaderCanDiscard;
     bool                     OpaqueOutput;
     PJD_ALIGN(16) float      BlendFactor[4];

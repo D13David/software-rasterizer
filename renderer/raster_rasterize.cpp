@@ -27,6 +27,8 @@ struct RasterStats
 #   define RASTER_STATS_ADD(stats, name, value)
 #endif
 
+using RasterQuadFunction = void (*)(const DrawCallState*, const TriSetup*, const TriEdges*, const ExportAttributes*, vec4i, int, int, uint64_t[HIZ_BLOCKS_PER_TILE], RasterStats*);
+
 static PJD_INLINE rgba8 ShadePixel(const DrawCallState* state, float mipLevel, const Interpolants* interp, bool* discard DEBUG_VIEW_ONLY_ARG(DebugParams params))
 {
 #if PJD_DEBUG_VIEW_ENABLED
@@ -66,7 +68,7 @@ static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMas
             rgba8 color = ShadePixel(state, mipLevel, &interpolants[i], &discard DEBUG_VIEW_ONLY_ARG(params));
             if (!discard)
             {
-                if (state->DepthWriteEnabled) {
+                if (state->DepthStencil->DepthWriteEnabled) {
                     depthBuffer[writeIndex] = I(i, z);
                 }
                 WriteFramebufferDirect(writeIndex, color);
@@ -95,7 +97,7 @@ static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMas
         }
 
         const int written = state->OutputMerger->MergeQuad(state, I(0, px), I(0, py), tileCoverageMask, colors, &colorBuffer[quadIndex]);
-        if (state->DepthWriteEnabled)
+        if (state->DepthStencil->DepthWriteEnabled)
         {
             for (int i = 0; i < 4; ++i)
             {
@@ -128,7 +130,38 @@ static PJD_INLINE float PlaneOffsetY(const TriSetup* setup, int y)
     return (float)((y << SUBPIXEL_BITS) + (SUBPIXEL_SCALE >> 1) - setup->Y[0]) * (1.0f / SUBPIXEL_SCALE);
 }
 
-template<bool fullyCovered, bool opaque>
+template<ComparisonFunc func>
+static __forceinline __m128 DepthCompare(__m128 z, __m128 depth)
+{
+    if constexpr (func == ComparisonFunc::NEVER)
+        return _mm_setzero_ps();
+
+    else if constexpr (func == ComparisonFunc::LESS)
+        return _mm_cmplt_ps(z, depth);
+
+    else if constexpr (func == ComparisonFunc::EQUAL)
+        return _mm_cmpeq_ps(z, depth);
+
+    else if constexpr (func == ComparisonFunc::LESS_EQUAL)
+        return _mm_cmple_ps(z, depth);
+
+    else if constexpr (func == ComparisonFunc::GREATER)
+        return _mm_cmpgt_ps(z, depth);
+
+    else if constexpr (func == ComparisonFunc::NOT_EQUAL)
+        return _mm_cmpneq_ps(z, depth);
+
+    else if constexpr (func == ComparisonFunc::GREATER_EQUAL)
+        return _mm_cmpge_ps(z, depth);
+
+    else if constexpr (func == ComparisonFunc::ALWAYS)
+        return _mm_castsi128_ps(_mm_set1_epi32(-1));
+
+    else
+        return _mm_setzero_ps();
+}
+
+template<bool fullyCovered, bool opaque, bool depthEnabled, ComparisonFunc depthFunc>
 static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const TriSetup* setup, const TriEdges* edges, 
     const ExportAttributes* planes, vec4i bounds, int tileIndex, int visibleBlocks, uint64_t outCoverage[HIZ_BLOCKS_PER_TILE], RasterStats* stats)
 {
@@ -227,17 +260,24 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
 
             const float zQuad = zBase + (float)cx1Row * zScale1 + (float)cx2Row * zScale2;
             const __m128 z = _mm_add_ps(_mm_add_ps(_mm_set1_ps(zQuad), zStepX), zStepY);
-            tileCoverageMask &= _mm_movemask_ps(_mm_cmplt_ps(z, _mm_load_ps(depthBuffer + quadIndex)));
 
-            if (tileCoverageMask == 0)
+            if constexpr (depthEnabled)
             {
+                if constexpr (depthFunc != ComparisonFunc::ALWAYS) 
+                {
+                    tileCoverageMask &= _mm_movemask_ps(DepthCompare<depthFunc>(z, _mm_load_ps(depthBuffer + quadIndex)));
+                }
+
+                if (tileCoverageMask == 0)
+                {
 #if PJD_USE_RENDER_STATS
-                ++quadsDepthRejected;
+                    ++quadsDepthRejected;
 #endif
-                continue;
+                    continue;
+                }
             }
 
-            if (state->DepthWriteEnabled)
+            if (state->DepthStencil->DepthWriteEnabled)
             {
                 const int quadInBlock = (quadIndex - tileOffset) & (HIZ_BLOCK_PIXELS - 1);
                 outCoverage[(blockRowShift >> 1) * 2 + blockColumn] |= (uint64_t)tileCoverageMask << quadInBlock;
@@ -361,6 +401,61 @@ static PJD_INLINE float BlockDepthMax(const float* depth)
 #endif
 }
 
+template<bool fullyCovered, bool opaque, bool depthEnabled>
+static RasterQuadFunction SelectRasterQuadFunction(ComparisonFunc func)
+{
+    if constexpr (!depthEnabled) {
+        return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, false, ComparisonFunc::NONE>;
+    }
+    else
+    {
+        switch (func)
+        {
+        case ComparisonFunc::NONE: return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, false, ComparisonFunc::NONE>;
+        case ComparisonFunc::NEVER: return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, true, ComparisonFunc::NEVER>;
+        case ComparisonFunc::LESS: return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, true, ComparisonFunc::LESS>;
+        case ComparisonFunc::EQUAL: return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, true, ComparisonFunc::EQUAL>;
+        case ComparisonFunc::LESS_EQUAL: return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, true, ComparisonFunc::LESS_EQUAL>;
+        case ComparisonFunc::GREATER: return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, true, ComparisonFunc::GREATER>;
+        case ComparisonFunc::NOT_EQUAL: return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, true, ComparisonFunc::NOT_EQUAL>;
+        case ComparisonFunc::GREATER_EQUAL: return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, true, ComparisonFunc::GREATER_EQUAL>;
+        case ComparisonFunc::ALWAYS:return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, true, ComparisonFunc::ALWAYS>;
+        }
+
+        return RasterizeQuadLinearEdgeIncrement<fullyCovered, opaque, true, ComparisonFunc::NEVER>;
+    }
+}
+
+static RasterQuadFunction SelectRasterQuadFunction(bool fullyCovered, bool opaque, bool depthEnabled, ComparisonFunc depthFunc)
+{
+    if (fullyCovered)
+    {
+        if (opaque)
+        {
+            if (depthEnabled) return SelectRasterQuadFunction<true, true, true>(depthFunc);
+            else return SelectRasterQuadFunction<true, true, false>(depthFunc);
+        }
+        else
+        {
+            if (depthEnabled) return SelectRasterQuadFunction<true, false, true>(depthFunc);
+            else return SelectRasterQuadFunction<true, false, false>(depthFunc);
+        }
+    }
+    else
+    {
+        if (opaque)
+        {
+            if (depthEnabled) return SelectRasterQuadFunction<false, true, true>(depthFunc);
+            else return SelectRasterQuadFunction<false, true, false>(depthFunc);
+        }
+        else
+        {
+            if (depthEnabled) return SelectRasterQuadFunction<false, false, true>(depthFunc);
+            else return SelectRasterQuadFunction<false, false, false>(depthFunc);
+        }
+    }
+}
+
 static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* state, int tileIndex, bool fullCoverage, RasterStats* stats)
 {
     const TriSetup* setup = &triangle->Setup;
@@ -441,17 +536,8 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
 #endif
 
     uint64_t coverage[HIZ_BLOCKS_PER_TILE] = {};
-
-    if (fullCoverage)
-    {
-        if (state->OpaqueOutput) RasterizeQuadLinearEdgeIncrement<true, true>(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
-        else RasterizeQuadLinearEdgeIncrement<true, false>(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
-    }
-    else
-    {
-        if (state->OpaqueOutput) RasterizeQuadLinearEdgeIncrement<false, true>(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
-        else RasterizeQuadLinearEdgeIncrement<false, false>(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
-    }
+    RasterQuadFunction rasterFunc = SelectRasterQuadFunction(fullCoverage, state->OpaqueOutput, state->DepthStencil->DepthEnabled, state->DepthStencil->DepthFunc);
+    rasterFunc(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
 
     for (int block = 0; block < HIZ_BLOCKS_PER_TILE; ++block)
     {

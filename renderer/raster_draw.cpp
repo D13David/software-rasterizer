@@ -192,10 +192,10 @@ void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
     float lastMip = (float)(ExecTexture.MipLevels - 1);
     state.LodMin = min(ExecSampler.MinLOD, lastMip);
     state.LodMax = min(ExecSampler.MaxLOD, lastMip);
-    state.DepthWriteEnabled = pipeline->DepthWriteEnabled;
     state.ShaderCanDiscard = pipeline->ShaderCanDiscard;
     state.OutputMerger = &pipeline->OutputMerger;
     state.Rasterizer = &pipeline->Rasterizer;
+    state.DepthStencil = &pipeline->DepthStencil;
     state.OpaqueOutput = pipeline->OutputMerger.Opaque;
     memcpy(state.BlendFactor, ExecBlendFactor, sizeof(state.BlendFactor));
 
