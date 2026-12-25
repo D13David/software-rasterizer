@@ -161,17 +161,9 @@ static void ReleaseLifetimeId(LifetimeId lifetime)
 
 void ResourcesRelease(Lifetime lifetime)
 {
-    assert(lifetime == Lifetime::SCENE || lifetime == Lifetime::FRAME);
+    assert(lifetime == Lifetime::SCENE && "frame memory is released by ResourcesBeginFrame");
 
     WaitIdle();
-
-    if (lifetime == Lifetime::FRAME)
-    {
-        for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-            ReleaseLifetimeId((LifetimeId)(LIFETIME_ID_FRAME + i));
-        }
-        return;
-    }
 
     ReleaseLifetimeId((LifetimeId)lifetime);
 }

@@ -202,7 +202,7 @@ void PresentEnd()
 
 void BeginFrame()
 {
-    ResourcesRelease(Lifetime::FRAME);
+    ResourcesBeginFrame();
     RenderThreadBeginFrame();
 }
 

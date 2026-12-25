@@ -197,17 +197,22 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
 
         if (framePending)
         {
-            PROFILE_AUTO("Present");
-
-            const void* image = PresentBegin();
-
+            const void* image;
+            {
+                PROFILE_AUTO("Wait for Frame");
+                image = PresentBegin();
+            }
             if (ScreenshotRequested)
             {
                 CaptureScreenshot();
                 ScreenshotRequested = false;
             }
 
-            const bool running = PresentToWindow(image);
+            bool running;
+            {
+                PROFILE_AUTO("Present");
+                running = PresentToWindow(image);
+            }
 
             PresentEnd();
 
