@@ -327,6 +327,7 @@ static OutputMergerState ResolveOutputMerger(const BlendDesc& desc)
 
     const bool copies = !blend.LogicOpEnable || blend.LogicOp == LogicOperation::COPY;
     state.Opaque = !blend.BlendEnable && copies && writeMask == COLOR_WRITE_ENABLE_ALL && !desc.AlphaToCoverageEnabled;
+    state.MergeQuad = SelectMergeQuad(&state);
 
     return state;
 }

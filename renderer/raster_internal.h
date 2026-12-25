@@ -138,12 +138,15 @@ struct InputLayout
     const InputElementDescriptor* Normal;
 };
 
+typedef int (*MergeQuadFn)(const struct DrawCallState* state, int x, int y, int mask, const rgba8 colors[4], rgba8* target);
+
 struct OutputMergerState
 {
     bool            Opaque;
     bool            AlphaToCoverage;
     RenderTargetBlendDesc Blend;
     uint32_t        WriteMask;
+    MergeQuadFn     MergeQuad;
 };
 
 struct Pipeline
@@ -599,7 +602,7 @@ extern bool             PendingWireframe;
 extern bool             FlushInProgress;
 
 // raster output merger
-bool MergeOutput(const DrawCallState* state, int x, int y, rgba8 color, rgba8* target);
+MergeQuadFn SelectMergeQuad(const OutputMergerState* om);
 
 // raster resolve
 void ExecuteResolveFrameBuffer();

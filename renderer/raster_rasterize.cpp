@@ -53,17 +53,17 @@ static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMas
     float* depthBuffer = (float*)Ctx.Target.Depth;
     rgba8* colorBuffer = (rgba8*)Ctx.Target.Color;
 
-    for (int i = 0; i < 4; ++i)
+    if constexpr (opaque)
     {
-        const int writeIndex = quadIndex + i;
-        if (!(tileCoverageMask & (1 << i))) {
-            continue;
-        }
-
-        bool discard = false;
-        rgba8 color = ShadePixel(state, mipLevel, &interpolants[i], &discard DEBUG_VIEW_ONLY_ARG(params));
-        if constexpr (opaque)
+        for (int i = 0; i < 4; ++i)
         {
+            const int writeIndex = quadIndex + i;
+            if (!(tileCoverageMask & (1 << i))) {
+                continue;
+            }
+
+            bool discard = false;
+            rgba8 color = ShadePixel(state, mipLevel, &interpolants[i], &discard DEBUG_VIEW_ONLY_ARG(params));
             if (!discard)
             {
                 if (state->DepthWriteEnabled) {
@@ -72,12 +72,35 @@ static PJD_INLINE void ShadeQuad(const DrawCallState* state, int tileCoverageMas
                 WriteFramebufferDirect(writeIndex, color);
             }
         }
-        else
+    }
+    else
+    {
+        PJD_ALIGN(16) rgba8 colors[4] = {};
+        for (int i = 0; i < 4; ++i)
         {
-            if (!discard && MergeOutput(state, I(i, px), I(i, py), color, &colorBuffer[writeIndex]))
+            const int writeIndex = quadIndex + i;
+            if (!(tileCoverageMask & (1 << i))) {
+                continue;
+            }
+
+            bool discard = false;
+            colors[i] = ShadePixel(state, mipLevel, &interpolants[i], &discard DEBUG_VIEW_ONLY_ARG(params));
+            if (discard) {
+                tileCoverageMask &= ~(1 << i);
+            }
+        }
+
+        if (tileCoverageMask == 0) {
+            return;
+        }
+
+        const int written = state->OutputMerger->MergeQuad(state, I(0, px), I(0, py), tileCoverageMask, colors, &colorBuffer[quadIndex]);
+        if (state->DepthWriteEnabled)
+        {
+            for (int i = 0; i < 4; ++i)
             {
-                if (state->DepthWriteEnabled) {
-                    depthBuffer[writeIndex] = I(i, z);
+                if (written & (1 << i)) {
+                    depthBuffer[quadIndex + i] = I(i, z);
                 }
             }
         }
