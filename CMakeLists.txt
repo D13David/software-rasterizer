@@ -103,16 +103,16 @@ if(MSVC)
 
     target_link_options(software_rasterizer PRIVATE
         # Debug
-        $<$<CONFIG:Debug>:/DEBUG>
+        $<$<CONFIG:Debug>:/DEBUG:FULL>
 
         # Profile
-        $<$<CONFIG:Profile>:/DEBUG>
+        $<$<CONFIG:Profile>:/DEBUG:FULL>
         $<$<CONFIG:Profile>:/OPT:REF>
         $<$<CONFIG:Profile>:/OPT:ICF>
         $<$<CONFIG:Profile>:/INCREMENTAL:NO>
 
         # Release
-        $<$<CONFIG:Release>:/DEBUG>
+        $<$<CONFIG:Release>:/DEBUG:FULL>
         $<$<CONFIG:Release>:/OPT:REF>
         $<$<CONFIG:Release>:/OPT:ICF>
         $<$<CONFIG:Release>:/INCREMENTAL:NO>

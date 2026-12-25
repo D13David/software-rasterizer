@@ -32,6 +32,7 @@ if(MSVC)
         # Release
         $<$<CONFIG:Release>:/O2>
         $<$<CONFIG:Release>:/Ob2>
+        $<$<CONFIG:Release>:/Zi>
         $<$<CONFIG:Release>:/Gy>
         $<$<CONFIG:Release>:/Oi>
     )
