@@ -149,13 +149,19 @@ struct OutputMergerState
     MergeQuadFn     MergeQuad;
 };
 
+struct RasterizerState
+{
+    DrawMode        DrawMode;
+    CullMode        CullMode;
+};
+
 struct Pipeline
 {
     PS                PixelShader;
     bool              ShaderCanDiscard;
     bool              DepthWriteEnabled;
-    DrawMode          Mode;
     OutputMergerState OutputMerger;
+    RasterizerState   Rasterizer;
     InputLayout       Layout;
 };
 
@@ -164,11 +170,11 @@ struct DrawCallState
     PS                       PixelShader;
     const void*              Constants;
     const OutputMergerState* OutputMerger;
+    const RasterizerState*   Rasterizer;
     TextureView              Texture;
     Sampler                  Sampler;
     float                    LodMin;
     float                    LodMax;
-    DrawMode                 DrawMode;
     bool                     DepthWriteEnabled;
     bool                     ShaderCanDiscard;
     bool                     OpaqueOutput;
@@ -248,6 +254,7 @@ struct VertexTransformDraw
 {
     const void*         Data;
     const uint32_t*     Indices;
+    const RasterizerState* Rasterizer;
     const InputLayout*  Layout;
     uint32_t            DrawIndex;
     mat4                Transform;
@@ -392,17 +399,9 @@ static PJD_INLINE TileCoverage ClassifyScreenTile(int tileX, int tileY, const in
     return ClassifyTile(minX, minY, minX + (TILE_WIDTH << SUBPIXEL_BITS), minY + (TILE_HEIGHT << SUBPIXEL_BITS), edges);
 }
 
-static PJD_INLINE bool SetupTriangle(float sx0, float sy0, float sx1, float sy1, float sx2, float sy2, TriSetup* outSetup)
+static PJD_INLINE void SetupTriangle(int x0, int y0, int x1, int y1, int x2, int y2, float area, TriSetup* outSetup)
 {
-    int x0 = TO_FP28_4(sx0), y0 = TO_FP28_4(sy0);
-    int x1 = TO_FP28_4(sx1), y1 = TO_FP28_4(sy1);
-    int x2 = TO_FP28_4(sx2), y2 = TO_FP28_4(sy2);
-
-    int area = Edge(x0, y0, x1, y1, x2, y2);
-    if (area <= 0) {
-        return false;
-    }
-
+    assert(area > 0.0f && "trying to process negative area triangle");
     outSetup->InvArea = 1.0f / area;
 
     outSetup->EdgeC[0] = x1 * y2 - y1 * x2;
@@ -418,8 +417,6 @@ static PJD_INLINE bool SetupTriangle(float sx0, float sy0, float sx1, float sy1,
 
     outSetup->X[0] = (int16_t)x0; outSetup->X[1] = (int16_t)x1; outSetup->X[2] = (int16_t)x2;
     outSetup->Y[0] = (int16_t)y0; outSetup->Y[1] = (int16_t)y1; outSetup->Y[2] = (int16_t)y2;
-
-    return true;
 }
 
 static PJD_INLINE void TriSetupComputeEdges(const TriSetup* setup, TriEdges* out)

@@ -51,7 +51,7 @@ struct MemoryDesc
     size_t ScratchSize;
 };
 
-struct RasterizerDesc
+struct RasterizerInitDesc
 {
     SwapChainDesc SwapChain;
     MemoryDesc    Memory;
@@ -116,12 +116,6 @@ struct SamplerDesc
     float              BorderColor[4] = { 0.0f,0.0f,0.0f,0.0f };
     float              MinLOD = 0.0f;
     float              MaxLOD = SAMPLER_LOD_MAX;
-};
-
-enum class DrawMode
-{
-    SOLID,
-    WIREFRAME
 };
 
 struct Interpolants
@@ -209,14 +203,33 @@ struct BlendDesc
     RenderTargetBlendDesc RenderTarget;
 };
 
+enum class DrawMode : uint8_t
+{
+    SOLID,
+    WIREFRAME
+};
+
+enum class CullMode : uint8_t
+{
+    NONE,
+    FRONT,
+    BACK
+};
+
+struct RasterizerDesc
+{
+    DrawMode    DrawMode = DrawMode::SOLID;
+    CullMode    CullMode = CullMode::BACK;
+};
+
 struct PipelineDesc
 {
     PS                PixelShader = NULL;
     bool              ShaderCanDiscard = false;
-    InputLayoutHandle Layout = {};
-    DrawMode          Mode = DrawMode::SOLID;
     bool              DepthWrite = false;
     BlendDesc         BlendState = {};
+    RasterizerDesc    RasterizerState = {};
+    InputLayoutHandle Layout = {};
 };
 
 #endif // PJD_RENDERER_RASTER_TYPES_H

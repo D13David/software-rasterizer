@@ -324,6 +324,14 @@ static OutputMergerState ResolveOutputMerger(const BlendDesc& desc)
     return state;
 }
 
+static RasterizerState ResolveRasterizer(const RasterizerDesc& desc)
+{
+    RasterizerState state = {};
+    state.DrawMode = desc.DrawMode;
+    state.CullMode = desc.CullMode;
+    return state;
+}
+
 PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
 {
     const InputLayout* layout = InputLayoutResolve(desc.Layout);
@@ -354,8 +362,8 @@ PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
         pipeline->PixelShader = desc.PixelShader ? desc.PixelShader : ShadePixelDefault;
         pipeline->ShaderCanDiscard = desc.PixelShader ? desc.ShaderCanDiscard : false;
         pipeline->DepthWriteEnabled = desc.DepthWrite;
-        pipeline->Mode = desc.Mode;
         pipeline->OutputMerger = ResolveOutputMerger(desc.BlendState);
+        pipeline->Rasterizer = ResolveRasterizer(desc.RasterizerState);
         InputLayoutInitialize(&pipeline->Layout, layout->Elements, layout->NumElements);
 
         slot->Data = pipeline;

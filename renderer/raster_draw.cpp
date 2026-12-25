@@ -34,7 +34,7 @@ static void RunDrawTrianglesWireframe(const ExportSpan* spans, int numSpans, rgb
         for (uint32_t i = spans[spanIndex].First; i < spans[spanIndex].First + spans[spanIndex].Count; ++i)
         {
             const ExportTriangle* triangle = &triangles[i];
-            if (!IsExportedTriangle(triangle) || DrawStates[triangle->DrawIndex].DrawMode != DrawMode::WIREFRAME) {
+            if (!IsExportedTriangle(triangle) || DrawStates[triangle->DrawIndex].Rasterizer->DrawMode != DrawMode::WIREFRAME) {
                 continue;
             }
 
@@ -192,10 +192,10 @@ void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
     float lastMip = (float)(ExecTexture.MipLevels - 1);
     state.LodMin = min(ExecSampler.MinLOD, lastMip);
     state.LodMax = min(ExecSampler.MaxLOD, lastMip);
-    state.DrawMode = ExecSettings.WireframeOverlay ? DrawMode::WIREFRAME : pipeline->Mode;
     state.DepthWriteEnabled = pipeline->DepthWriteEnabled;
     state.ShaderCanDiscard = pipeline->ShaderCanDiscard;
     state.OutputMerger = &pipeline->OutputMerger;
+    state.Rasterizer = &pipeline->Rasterizer;
     state.OpaqueOutput = pipeline->OutputMerger.Opaque;
     memcpy(state.BlendFactor, ExecBlendFactor, sizeof(state.BlendFactor));
 
@@ -214,11 +214,12 @@ void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
         VertexTransformDraw& draw = BatchDraws[drawIndex];
         draw.Data = cmd->Vertices;
         draw.Indices = cmd->Indices;
+        draw.Rasterizer = &pipeline->Rasterizer;
         draw.Layout = &pipeline->Layout;
         draw.DrawIndex = drawIndex;
         Matrix4Copy(cmd->Transform, draw.Transform);
 
-        PendingWireframe |= (state.DrawMode == DrawMode::WIREFRAME);
+        PendingWireframe |= (state.Rasterizer->DrawMode == DrawMode::WIREFRAME);
 
         // split the draw into fixed size chunks so vertex transformation can be distributed across worker threads and processed incrementally
         for (; first < numPrimitives && Batch.NumChunks < MAX_VERTEX_TRANSFORM_CHUNKS; first += THREAD_GROUP_SIZE_VTRANSFORM)

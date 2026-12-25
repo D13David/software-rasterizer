@@ -1,12 +1,13 @@
 #ifndef PJD_SHARED_H
 #define PJD_SHARED_H
 
-#define TEST_SCENE_EMPTY    0
-#define TEST_SCENE_UNREAL   1
-#define TEST_SCENE_2D       2
-#define TEST_SCENE_SPONZA   3
-#define TEST_SCENE_TR3      4
-#define TEST_SCENE_R2T      5
+#define TEST_SCENE_EMPTY          0
+#define TEST_SCENE_UNREAL         1
+#define TEST_SCENE_2D             2
+#define TEST_SCENE_SPONZA         3
+#define TEST_SCENE_TR3            4
+#define TEST_SCENE_R2T            5
+#define TEST_SCENE_TRIANGLE       6
 
 // change this to change scene
 #define PJD_ACTIVE_SCENE TEST_SCENE_TR3

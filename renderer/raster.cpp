@@ -62,7 +62,7 @@ static size_t EnginePersistenceMemorySize(int numThreads)
         + TexturesBuiltinMemorySize();
 }
 
-void RasterizerInitialize(const RasterizerDesc& init)
+void RasterizerInitialize(const RasterizerInitDesc& init)
 {
     const SwapChainDesc& swapChain = init.SwapChain;
     CHECKED(swapChain.Width > 0 && swapChain.Width <= MAX_RENDER_TARGET_WIDTH);

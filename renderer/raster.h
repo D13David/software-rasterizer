@@ -7,7 +7,7 @@
 #include "renderer/resources.h"
 #include "math/mathlib.h"
 
-void RasterizerInitialize(const RasterizerDesc& init);
+void RasterizerInitialize(const RasterizerInitDesc& init);
 void RasterizerDestroy();
 
 void GetSwapchainSize(uint32_t* width, uint32_t* height);

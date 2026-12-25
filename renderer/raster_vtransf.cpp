@@ -323,11 +323,35 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
                 ClipVertex v2 = clipped[i + 1];
                 ClipToScreen(v2.ClipSpacePos, PJD_FB_WIDTH, PJD_FB_HEIGHT, v2.ClipSpacePos);
 
-                if (!SetupTriangle(v0.ClipSpacePos[0], v0.ClipSpacePos[1], 
-                                   v1.ClipSpacePos[0], v1.ClipSpacePos[1], 
-                                   v2.ClipSpacePos[0], v2.ClipSpacePos[1], &exportPtr->Setup)) {
+                int x0 = TO_FP28_4(v0.ClipSpacePos[0]), y0 = TO_FP28_4(v0.ClipSpacePos[1]);
+                int x1 = TO_FP28_4(v1.ClipSpacePos[0]), y1 = TO_FP28_4(v1.ClipSpacePos[1]);
+                int x2 = TO_FP28_4(v2.ClipSpacePos[0]), y2 = TO_FP28_4(v2.ClipSpacePos[1]);
+
+                int area = Edge(x0, y0, x1, y1, x2, y2);
+                // degenerated triangle
+                if (area == 0) {
                     continue;
                 }
+
+                bool frontFacing = area > 0;
+                switch (draw->Rasterizer->CullMode)
+                {
+                case CullMode::BACK: 
+                    if (!frontFacing) continue;
+                    break;
+
+                case CullMode::FRONT: 
+                    if (frontFacing) continue;
+                    break;
+                }
+
+                if (area < 0) 
+                {
+                    Swap(x1, x2); Swap(y1, y2); Swap(v1, v2);
+                    area = -area;
+                }
+
+                SetupTriangle(x0, y0, x1, y1, x2, y2, area, &exportPtr->Setup);
 
                 ExportTriangleAttributes(&exportPtr->Setup, v0, v1, v2, &exportPtr->Planes);
                 exportPtr->DrawIndex = (uint16_t)draw->DrawIndex;

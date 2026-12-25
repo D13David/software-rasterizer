@@ -60,6 +60,23 @@ PJD_INLINE const char* Format(const char* fmt, ...)
 
 #define Trace(fmt, ...) OutputDebugStringA(Format(fmt, __VA_ARGS__))
 
+template<typename T>
+PJD_INLINE void Swap(T& a, T& b) noexcept
+{
+    if constexpr (std::is_trivially_copyable_v<T>)
+    {
+        T tmp = a;
+        a = b;
+        b = tmp;
+    }
+    else
+    {
+        T tmp = std::move(a);
+        a = std::move(b);
+        b = std::move(tmp);
+    }
+}
+
 template<class T, size_t N>
 PJD_INLINE constexpr auto ArraySize(T(&arr)[N]) noexcept {
     return N;
