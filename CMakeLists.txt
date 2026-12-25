@@ -129,6 +129,10 @@ include(CheckIPOSupported)
 check_ipo_supported(RESULT IPO_SUPPORTED)
 
 if(IPO_SUPPORTED)
+    set_property(TARGET pjd_engine PROPERTY
+        INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE
+    )
+    
     set_property(TARGET software_rasterizer PROPERTY
         INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE
     )

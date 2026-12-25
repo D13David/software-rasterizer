@@ -10,10 +10,13 @@
 
 MeshHandle Gmesh[10];
 PipelineHandle MeshPipelines[10];
+SamplerHandle MeshSampler;
 int numMeshes;
 
 bool SceneInitialize()
 {
+    MeshSampler = SamplerCreate(Lifetime::SCENE, { .Filter = SamplerFilter::UNREAL });
+
     auto archive = OpenArchive("../Unreal/System/UnrealI.u");
     if (archive)
     {
@@ -39,7 +42,7 @@ bool SceneInitialize()
             if (MeshIsValid(mesh)) 
             {
                 MeshSetSurfaceTexture(mesh, 0, TextureLoadFromFile(Lifetime::SCENE, loadInfos[i].skin));
-                MeshPipelines[numMeshes] = PipelineCreate(Lifetime::SCENE, { .Layout = MeshGetInputLayout(mesh), .Filter = TextureFilter::UNREAL, .DepthWrite = true });
+                MeshPipelines[numMeshes] = PipelineCreate(Lifetime::SCENE, { .Layout = MeshGetInputLayout(mesh), .DepthWrite = true });
                 Gmesh[numMeshes] = mesh;
                 numMeshes++;
             }
@@ -93,6 +96,7 @@ static void DrawMesh(CommandList* commandList, MeshHandle mesh, PipelineHandle p
     Matrix4Mul(WorldMat, ProjectionMat, WorldViewProj);
 
     CmdSetPipeline(commandList, pipeline);
+    CmdSetSampler(commandList, MeshSampler);
 
     MeshDraw(commandList, mesh, WorldViewProj, true);
 }
