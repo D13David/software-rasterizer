@@ -85,7 +85,7 @@ void RasterizerInitialize(const RasterizerInitDesc& init)
     const int numThreads = NumWorkerThreads();
 
     CHECKED(ResourcesInitialize(init.Memory, EnginePersistenceMemorySize(numThreads)));
-    Arena* persistentMemory = ResourcesGetMemory(Lifetime::PERSISTENT);
+    Arena* persistentMemory = ResourcesGetMemory(AllocationType::PERSISTENT);
 
     ThreadPool = ThreadPoolCreate(persistentMemory, numThreads, THREAD_POOL_MAX_JOBS);
     assert(ThreadPool != NULL);

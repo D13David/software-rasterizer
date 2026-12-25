@@ -5,9 +5,9 @@
 #include "common/arena_alloc.h"
 #include "common/handle_pool.h"
 
-Arena* ResourcesGetMemory(Lifetime lifetime);
+Arena* ResourcesGetMemory(AllocationType allocType);
 Arena* ResourcesGetScratchMemory();
-void ResourcesRelease(Lifetime lifetime);
+void ResourcesRelease(AllocationType allocType);
 
 // resource pools
 PJD_DECLARE_POOL(Texture);
@@ -19,24 +19,24 @@ PJD_DECLARE_POOL(RenderTarget);
 PJD_DECLARE_POOL(Sampler);
 
 // buffer resource API
-BufferHandle BufferCreate(Lifetime lifetime, size_t size, const void* initialData = NULL);
+BufferHandle BufferCreate(size_t size, const void* initialData = NULL, AllocationType allocType = AllocationType::SCENE);
 void* BufferGetData(BufferHandle buffer);
 size_t BufferGetSize(BufferHandle buffer);
 bool BufferResolve(BufferHandle buffer, struct BufferView* view);
 
 // input layout API
-InputLayoutHandle InputLayoutCreate(Lifetime lifetime, const InputElementDescriptor* elements, int numElements);
+InputLayoutHandle InputLayoutCreate(const InputElementDescriptor* elements, int numElements, AllocationType allocType = AllocationType::SCENE);
 const struct InputLayout* InputLayoutResolve(InputLayoutHandle layout);
 
 // pipeline API
-PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc);
+PipelineHandle PipelineCreate(const PipelineDesc& desc, AllocationType allocType = AllocationType::SCENE);
 const struct Pipeline* PipelineResolve(PipelineHandle pipeline, LifetimeId* lifetime);
 
 // rendertarget API
-RenderTargetHandle RenderTargetCreate(Lifetime lifetime, const RenderTargetDesc& desc);
+RenderTargetHandle RenderTargetCreate(const RenderTargetDesc& desc, AllocationType allocType = AllocationType::SCENE);
 bool RenderTargetGetSize(RenderTargetHandle renderTarget, uint32_t* width, uint32_t* height);
 
 // samper API
-SamplerHandle SamplerCreate(Lifetime lifetime, const SamplerDesc& desc);
+SamplerHandle SamplerCreate(const SamplerDesc& desc, AllocationType allocType = AllocationType::SCENE);
 
 #endif // PJD_RENDERER_RESOURCES_H

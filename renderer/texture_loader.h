@@ -21,10 +21,10 @@ constexpr TextureMipDesc GEN_MIPS_OFF = { .MaxLevels = -1 };
 constexpr TextureMipDesc GEN_MIPS_DEFAULT = { };
 
 TextureHandle TextureGetCheckerboard();
-TextureHandle TextureCreate(Lifetime lifetime, int width, int height);
-TextureHandle TextureCreateColor(Lifetime lifetime, rgba8 color);
-TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int width, int height, const TextureMipDesc& mipDesc = GEN_MIPS_DEFAULT);
-TextureHandle TextureLoadFromFile(Lifetime lifetime, const char* path);
+TextureHandle TextureCreate(int width, int height, AllocationType allocType = AllocationType::SCENE);
+TextureHandle TextureCreateColor(rgba8 color, AllocationType allocType = AllocationType::SCENE);
+TextureHandle TextureCreateFromMemory(const void* rgba, int width, int height, const TextureMipDesc& mipDesc = GEN_MIPS_DEFAULT, AllocationType allocType = AllocationType::SCENE);
+TextureHandle TextureLoadFromFile(const char* path, AllocationType allocType = AllocationType::SCENE);
 
 // private texture resource API
 size_t TexturesBuiltinMemorySize();

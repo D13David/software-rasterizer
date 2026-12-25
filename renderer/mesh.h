@@ -35,7 +35,7 @@ struct MeshDesc
     int NumAnimSeqs;
 };
 
-MeshHandle MeshCreate(Lifetime lifetime, const MeshDesc& desc);
+MeshHandle MeshCreate(const MeshDesc& desc, AllocationType allocType = AllocationType::SCENE);
 
 void MeshSetSurfaceTexture(MeshHandle mesh, int surface, TextureHandle texture);
 

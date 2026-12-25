@@ -12,9 +12,9 @@ static void CommandListReference(CommandList* commandList, LifetimeId lifetime)
     }
 }
 
-CommandList* CommandListCreate(Lifetime lifetime, size_t capacity)
+CommandList* CommandListCreate(AllocationType allocType, size_t capacity)
 {
-    Arena* allocator = ResourcesGetMemory(lifetime);
+    Arena* allocator = ResourcesGetMemory(allocType);
     size_t mark = ArenaMark(allocator);
 
     CommandList* commandList = ArenaPushArray<CommandList>(allocator, 1);
@@ -26,7 +26,7 @@ CommandList* CommandListCreate(Lifetime lifetime, size_t capacity)
     }
 
     CommandListInitialize(commandList, memory, capacity);
-    commandList->MemoryLifetime = ResourcesGetLifetimeId(lifetime);
+    commandList->MemoryLifetime = ResourcesGetLifetimeId(allocType);
     return commandList;
 }
 
@@ -189,8 +189,8 @@ void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, Buffer
         cmd->Vertices = vertexBufferView.Data;
         cmd->Indices = (const uint32_t*)indexBufferView.Data;
         Matrix4Copy(transform, cmd->Transform);
-        CommandListReference(commandList, vertexBufferView.Lifetime);
-        CommandListReference(commandList, indexBufferView.Lifetime);
+        CommandListReference(commandList, vertexBufferView.AllocationType);
+        CommandListReference(commandList, indexBufferView.AllocationType);
     }
 }
 

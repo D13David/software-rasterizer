@@ -36,16 +36,16 @@ bool SceneInitialize()
     };
     uint32_t indices[] = { 0,2,1 };
 
-    Vertices = BufferCreate(Lifetime::SCENE, sizeof(vertices), vertices);
-    Indices = BufferCreate(Lifetime::SCENE, sizeof(indices), indices);
+    Vertices = BufferCreate(AllocationType::SCENE, sizeof(vertices), vertices);
+    Indices = BufferCreate(AllocationType::SCENE, sizeof(indices), indices);
 
     if (!BufferIsValid(Vertices) || !BufferIsValid(Indices)) {
         return false;
     }
 
-    InputLayout = InputLayoutCreate(Lifetime::SCENE, LayoutElements, PJD_ARRAY_SIZE(LayoutElements));
+    InputLayout = InputLayoutCreate(AllocationType::SCENE, LayoutElements, PJD_ARRAY_SIZE(LayoutElements));
 
-    Pipeline = PipelineCreate(Lifetime::SCENE, { 
+    Pipeline = PipelineCreate(AllocationType::SCENE, { 
         .PixelShader = ShadePixel, .Layout = InputLayout,
         .RasterizerState = { .CullMode = CullMode::NONE }
     });

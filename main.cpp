@@ -105,7 +105,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
             },
         });
 
-    RenderTargetHandle sceneTarget = RenderTargetCreate(Lifetime::PERSISTENT, { PJD_FB_WIDTH, PJD_FB_HEIGHT });
+    RenderTargetHandle sceneTarget = RenderTargetCreate({ PJD_FB_WIDTH, PJD_FB_HEIGHT }, AllocationType::PERSISTENT);
     if (!RenderTargetIsValid(sceneTarget))
     {
         MessageBoxA(NULL, "Failed to create render target", "Error", MB_OK | MB_ICONERROR);
@@ -136,8 +136,8 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
 
         BeginFrame();
 
-        CommandList* cmdBuffer = CommandListCreate(Lifetime::FRAME, PJD_FRAME_COMMAND_LIST_SIZE);
-        CommandList* cmdOverlayBuffer = CommandListCreate(Lifetime::FRAME, PJD_OVERLAY_COMMAND_LIST_SIZE);
+        CommandList* cmdBuffer = CommandListCreate(AllocationType::FRAME, PJD_FRAME_COMMAND_LIST_SIZE);
+        CommandList* cmdOverlayBuffer = CommandListCreate(AllocationType::FRAME, PJD_OVERLAY_COMMAND_LIST_SIZE);
         if (cmdBuffer == NULL || cmdOverlayBuffer == NULL)
         {
             Trace("Failed to create the frame command lists");
@@ -227,7 +227,7 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmd
     WaitIdle();
 
     SceneDestroy();
-    ResourcesRelease(Lifetime::SCENE);
+    ResourcesRelease(AllocationType::SCENE);
     RasterizerDestroy();
 
     Thirteen::Shutdown();

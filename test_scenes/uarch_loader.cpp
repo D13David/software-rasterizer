@@ -350,7 +350,7 @@ const struct ExportEntry* FindExportByName(ArchiveHandle archive, const char* na
     return NULL;
 }
 
-MeshHandle LoadMeshFromArchive(ArchiveHandle archive, const char* name, Lifetime lifetime)
+MeshHandle LoadMeshFromArchive(ArchiveHandle archive, const char* name, AllocationType allocType)
 {
     const ExportEntry* Export = FindExportByName(archive, name, "Mesh");
     if (!Export) {
@@ -422,7 +422,7 @@ MeshHandle LoadMeshFromArchive(ArchiveHandle archive, const char* name, Lifetime
     VertexMapEntry* map = (VertexMapEntry*)ArenaPushZero(scratchMem.Target, mapSize * sizeof(VertexMapEntry));
     uint16_t* reverseRemap = (uint16_t*)ArenaPush(scratchMem.Target, numTriangles * 3 * sizeof(uint16_t));
 
-    BufferHandle indexBufferHandle = BufferCreate(lifetime, numTriangles * 3 * sizeof(uint32_t));
+    BufferHandle indexBufferHandle = BufferCreate(numTriangles * 3 * sizeof(uint32_t), NULL, allocType);
     uint32_t* indexBuffer = (uint32_t*)BufferGetData(indexBufferHandle);
 
     if (map == NULL || indexBuffer == NULL || reverseRemap == NULL)
@@ -524,7 +524,7 @@ MeshHandle LoadMeshFromArchive(ArchiveHandle archive, const char* name, Lifetime
     uint32_t oldNumVertsPerFrame = Read<uint32_t>(archive->FilePointer);
     uint32_t totalFrames = numVertices / oldNumVertsPerFrame;
 
-    BufferHandle vertexBufferHandle = BufferCreate(lifetime, (size_t)vertexSize * newVertexCount * totalFrames);
+    BufferHandle vertexBufferHandle = BufferCreate((size_t)vertexSize * newVertexCount * totalFrames, NULL, allocType);
     if (!BufferIsValid(vertexBufferHandle))
     {
         BufferDestroy(indexBufferHandle);
@@ -594,7 +594,7 @@ MeshHandle LoadMeshFromArchive(ArchiveHandle archive, const char* name, Lifetime
         .NumAnimSeqs = numAnimSequences
     };
 
-    MeshHandle mesh = MeshCreate(lifetime, desc);
+    MeshHandle mesh = MeshCreate(desc, allocType);
     if (mesh == MeshHandle::INVALID)
     {
         BufferDestroy(vertexBufferHandle);

@@ -23,7 +23,7 @@ struct ProfileNode
 {
     char    Name[NAME_LENGTH];
 
-    // Lifetime stats
+    // AllocationType stats
     double  Sum;
     int     Count;
 };

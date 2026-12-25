@@ -82,7 +82,7 @@ static const InputElementDescriptor PosUvLayout[] =
 static const int PosUvLayoutCount = PJD_ARRAY_SIZE(PosUvLayout);
 static const int PosUvVertexSize  = sizeof(vec3) + sizeof(vec2);
 
-static MeshHandle CreateSingleSurfaceMesh(Lifetime lifetime, BufferHandle vertices, uint32_t numVertices, BufferHandle indices, uint32_t numPrimitives, TextureHandle texture)
+static MeshHandle CreateSingleSurfaceMesh(BufferHandle vertices, uint32_t numVertices, BufferHandle indices, uint32_t numPrimitives, TextureHandle texture, AllocationType allocType = AllocationType::SCENE)
 {
     if (!BufferIsValid(vertices) || !BufferIsValid(indices))
     {
@@ -108,7 +108,7 @@ static MeshHandle CreateSingleSurfaceMesh(Lifetime lifetime, BufferHandle vertic
         .NumSurfaces = 1
     };
 
-    MeshHandle handle = MeshCreate(lifetime, desc);
+    MeshHandle handle = MeshCreate(desc, allocType);
     if (!MeshIsValid(handle))
     {
         BufferDestroy(vertices);
@@ -118,7 +118,7 @@ static MeshHandle CreateSingleSurfaceMesh(Lifetime lifetime, BufferHandle vertic
     return handle;
 }
 
-MeshHandle MeshGenerateTriangle(Lifetime lifetime)
+MeshHandle MeshGenerateTriangle(AllocationType allocType)
 {
     const float vertices[] =
     {
@@ -128,11 +128,11 @@ MeshHandle MeshGenerateTriangle(Lifetime lifetime)
     };
     const uint32_t indices[] = { 0, 1, 2 };
 
-    return CreateSingleSurfaceMesh(lifetime, BufferCreate(lifetime, sizeof(vertices), vertices), PJD_ARRAY_SIZE(vertices),
-        BufferCreate(lifetime, sizeof(indices), indices), 1, TextureGetCheckerboard());
+    return CreateSingleSurfaceMesh(BufferCreate(sizeof(vertices), vertices, allocType), PJD_ARRAY_SIZE(vertices),
+        BufferCreate(sizeof(indices), indices, allocType), 1, TextureGetCheckerboard(), allocType);
 }
 
-MeshHandle MeshGenerateQuad(Lifetime lifetime, float width, float height)
+MeshHandle MeshGenerateQuad(float width, float height, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     float hw = width * 0.5f;
     float hh = height * 0.5f;
@@ -155,11 +155,11 @@ MeshHandle MeshGenerateQuad(Lifetime lifetime, float width, float height)
     };
     const uint32_t indices[] = { 0, 1, 2, 0, 2, 3 };
 
-    return CreateSingleSurfaceMesh(lifetime, BufferCreate(lifetime, sizeof(vertices), vertices), PJD_ARRAY_SIZE(vertices),
-        BufferCreate(lifetime, sizeof(indices), indices), 2, TextureGetCheckerboard());
+    return CreateSingleSurfaceMesh(BufferCreate(sizeof(vertices), vertices, allocType), PJD_ARRAY_SIZE(vertices),
+        BufferCreate(sizeof(indices), indices, allocType), 2, TextureGetCheckerboard(), allocType);
 }
 
-MeshHandle MeshLoadFromFile(Lifetime lifetime, const char* filename)
+MeshHandle MeshLoadFromFile(const char* filename, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     tinyobj_attrib_t attrib;
     tinyobj_shape_t* shapes = NULL;
@@ -173,12 +173,12 @@ MeshHandle MeshLoadFromFile(Lifetime lifetime, const char* filename)
         return MeshHandle::INVALID;
     }
 
-    BufferHandle vertexBuffer = BufferCreate(lifetime, (size_t)PosUvVertexSize * attrib.num_vertices);
-    BufferHandle indexBuffer = BufferCreate(lifetime, (size_t)attrib.num_face_num_verts * 3 * sizeof(uint32_t));
+    BufferHandle vertexBuffer = BufferCreate((size_t)PosUvVertexSize * attrib.num_vertices, NULL, allocType);
+    BufferHandle indexBuffer = BufferCreate((size_t)attrib.num_face_num_verts * 3 * sizeof(uint32_t), NULL, allocType);
 
     TextureHandle texture;
     if (num_materials >= 1) {
-        texture = TextureLoadFromFile(lifetime, materials[0].diffuse_texname);
+        texture = TextureLoadFromFile(materials[0].diffuse_texname, allocType);
     }
 
     uint8_t* vertexBufferStart = (uint8_t*)BufferGetData(vertexBuffer);
@@ -219,7 +219,7 @@ MeshHandle MeshLoadFromFile(Lifetime lifetime, const char* filename)
         face_offset += attrib.face_num_verts[i];
     }
 
-    MeshHandle mesh = CreateSingleSurfaceMesh(lifetime, vertexBuffer, attrib.num_vertices, indexBuffer, attrib.num_face_num_verts, texture);
+    MeshHandle mesh = CreateSingleSurfaceMesh(vertexBuffer, attrib.num_vertices, indexBuffer, attrib.num_face_num_verts, texture, allocType);
 
     tinyobj_attrib_free(&attrib);
     tinyobj_shapes_free(shapes, num_shapes);

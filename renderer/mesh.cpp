@@ -17,7 +17,7 @@ struct MeshSlot
     int                    NumSurfaces;
     MeshAnimSeq*           AnimSeqs;
     int                    NumAnimSeqs;
-    LifetimeId             Lifetime;
+    LifetimeId             AllocationType;
 };
 
 static void DestroySlot(MeshHandle mesh, MeshSlot* slot)
@@ -52,11 +52,11 @@ static bool CopyArray(Arena* allocator, const T* src, int count, T** dst)
     return true;
 }
 
-MeshHandle MeshCreate(Lifetime lifetime, const MeshDesc& desc)
+MeshHandle MeshCreate(const MeshDesc& desc, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     assert(desc.NumInputElements <= MESH_MAX_INPUT_ELEMENTS);
 
-    Arena* allocator = ResourcesGetMemory(lifetime);
+    Arena* allocator = ResourcesGetMemory(allocType);
     size_t mark = ArenaMark(allocator);
 
     MeshSurfaceDesc* surfaces;
@@ -67,7 +67,7 @@ MeshHandle MeshCreate(Lifetime lifetime, const MeshDesc& desc)
         return MeshHandle::INVALID;
     }
 
-    InputLayoutHandle layout = InputLayoutCreate(lifetime, desc.InputElements, desc.NumInputElements);
+    InputLayoutHandle layout = InputLayoutCreate(desc.InputElements, desc.NumInputElements, allocType);
     if (!InputLayoutIsValid(layout))
     {
         ArenaPopTo(allocator, mark);
@@ -92,7 +92,7 @@ MeshHandle MeshCreate(Lifetime lifetime, const MeshDesc& desc)
     mesh->NumSurfaces = desc.NumSurfaces;
     mesh->AnimSeqs = animSeqs;
     mesh->NumAnimSeqs = desc.NumAnimSeqs;
-    mesh->Lifetime = ResourcesGetLifetimeId(lifetime);
+    mesh->AllocationType = ResourcesGetLifetimeId(allocType);
 
     return handle;
 }
@@ -131,7 +131,7 @@ static void UpdateFramesExplicite(MeshSlot* slot, int frameOffset1, int frameOff
     size_t vertexSize = InputStreamStride(layout->Elements, layout->NumElements);
 
     BufferDestroy(slot->FrameBuffer);
-    slot->FrameBuffer = BufferCreate(Lifetime::FRAME, slot->NumVertsPerFrame * vertexSize);
+    slot->FrameBuffer = BufferCreate(slot->NumVertsPerFrame * vertexSize, NULL, AllocationType::FRAME);
 
     float* target = (float*)BufferGetData(slot->FrameBuffer);
     if (target == NULL) {

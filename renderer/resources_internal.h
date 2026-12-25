@@ -21,13 +21,13 @@ struct BufferView
 {
     void*      Data;
     size_t     Size;
-    LifetimeId Lifetime;
+    LifetimeId AllocationType;
 };
 
 bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize);
 void ResourcesDestroy();
 
-LifetimeId ResourcesGetLifetimeId(Lifetime lifetime);
+LifetimeId ResourcesGetLifetimeId(AllocationType allocType);
 
 uint32_t ResourcesGetReleaseCount(LifetimeId lifetime);
 

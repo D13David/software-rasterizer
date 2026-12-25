@@ -14,7 +14,7 @@
 struct TextureSlot
 {
     TextureView View;
-    LifetimeId  Lifetime;
+    LifetimeId  AllocationType;
 };
 
 #define CHECKERBOARD_SIZE 1024
@@ -300,7 +300,7 @@ static bool GenerateMipMaps(Arena* allocator, uint8_t* data, TextureView& textur
     return true;
 }
 
-static TextureHandle CreateCheckerboard(Lifetime lifetime, int width, int height, int checkSize)
+static TextureHandle CreateCheckerboard(int width, int height, int checkSize, AllocationType allocType = AllocationType::SCENE)
 {
     ArenaScope scratch(ResourcesGetScratchMemory());
 
@@ -320,7 +320,7 @@ static TextureHandle CreateCheckerboard(Lifetime lifetime, int width, int height
         }
     }
 
-    return TextureCreateFromMemory(lifetime, buffer, width, height, GEN_MIPS_DEFAULT);
+    return TextureCreateFromMemory(buffer, width, height, GEN_MIPS_DEFAULT, allocType);
 }
 
 TextureHandle TextureGetCheckerboard()
@@ -328,15 +328,15 @@ TextureHandle TextureGetCheckerboard()
     return Checkerboard;
 }
 
-TextureHandle TextureCreate(Lifetime lifetime, int width, int height)
+TextureHandle TextureCreate(int width, int height, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     if (width <= 0 || height <= 0) {
         return TextureHandle::INVALID;
     }
-    return TextureCreateFromMemory(lifetime, NULL, width, height, GEN_MIPS_OFF);
+    return TextureCreateFromMemory(NULL, width, height, GEN_MIPS_OFF, allocType);
 }
 
-TextureHandle TextureCreateColor(Lifetime lifetime, rgba8 color)
+TextureHandle TextureCreateColor(rgba8 color, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     const int size = 32;
     rgba8 buffer[size * size];
@@ -345,10 +345,10 @@ TextureHandle TextureCreateColor(Lifetime lifetime, rgba8 color)
         buffer[i] = color;
     }
 
-    return TextureCreateFromMemory(lifetime, buffer, size, size, GEN_MIPS_DEFAULT);
+    return TextureCreateFromMemory(buffer, size, size, GEN_MIPS_DEFAULT, allocType);
 }
 
-TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int width, int height, const TextureMipDesc& mipDesc /*= GEN_MIPS_DEFAULT*/)
+TextureHandle TextureCreateFromMemory(const void* rgba, int width, int height, const TextureMipDesc& mipDesc /*= GEN_MIPS_DEFAULT*/, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     ArenaScope scope(ResourcesGetScratchMemory());
 
@@ -358,7 +358,7 @@ TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int w
         .Height = height
     };
 
-    Arena* allocator = ResourcesGetMemory(lifetime);
+    Arena* allocator = ResourcesGetMemory(allocType);
     size_t mark = ArenaMark(allocator);
 
     if (!GenerateMipMaps(allocator, (uint8_t*)rgba, view, mipDesc))
@@ -377,11 +377,11 @@ TextureHandle TextureCreateFromMemory(Lifetime lifetime, const void* rgba, int w
     }
 
     slot->View = view;
-    slot->Lifetime = ResourcesGetLifetimeId(lifetime);
+    slot->AllocationType = ResourcesGetLifetimeId(allocType);
     return handle;
 }
 
-TextureHandle TextureLoadFromFile(Lifetime lifetime, const char* path)
+TextureHandle TextureLoadFromFile(const char* path, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     ArenaScope scope(ResourcesGetScratchMemory());
 
@@ -391,7 +391,7 @@ TextureHandle TextureLoadFromFile(Lifetime lifetime, const char* path)
         return TextureHandle::INVALID;
     }
 
-    return TextureCreateFromMemory(lifetime, loadingBuffer, width, height, GEN_MIPS_DEFAULT);
+    return TextureCreateFromMemory(loadingBuffer, width, height, GEN_MIPS_DEFAULT, allocType);
 }
 
 bool TextureGetSize(TextureHandle texture, int* width, int* height)
@@ -418,7 +418,7 @@ bool TexturesCreateBuiltins()
 {
     bool result = true;
 
-    Checkerboard = CreateCheckerboard(Lifetime::PERSISTENT, CHECKERBOARD_SIZE, CHECKERBOARD_SIZE, CHECKERBOARD_CHECK_SIZE);
+    Checkerboard = CreateCheckerboard(CHECKERBOARD_SIZE, CHECKERBOARD_SIZE, CHECKERBOARD_CHECK_SIZE, AllocationType::PERSISTENT);
     result = result & TextureIsValid(Checkerboard);
 
     return result;
@@ -434,7 +434,7 @@ bool TextureResolve(TextureHandle texture, TextureView* view, LifetimeId* textur
     *view = slot->View;
 
     if (textureLifetime) {
-        *textureLifetime = slot->Lifetime;
+        *textureLifetime = slot->AllocationType;
     }
 
     return true;

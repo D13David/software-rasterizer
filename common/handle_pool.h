@@ -39,7 +39,7 @@
     }                                                                        \
     void type##PoolReleaseLifetime(LifetimeId lifetime) {                    \
         type##Pool.ForEach([lifetime](type##Handle handle, type##Slot* slot) { \
-            if (slot->Lifetime == lifetime) {                                \
+            if (slot->AllocationType == lifetime) {                                \
                 type##Pool.Free(handle);                                     \
             }                                                                \
         });                                                                  \

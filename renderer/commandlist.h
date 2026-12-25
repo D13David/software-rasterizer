@@ -6,7 +6,7 @@
 
 typedef struct CommandList CommandList;
 
-CommandList* CommandListCreate(Lifetime lifetime, size_t capacity);
+CommandList* CommandListCreate(AllocationType allocType, size_t capacity);
 void CommandListReset(CommandList* commandList);
 bool CommandListIsValid(const CommandList* commandList);
 FenceValue CommandListSubmit(CommandList* commandList);

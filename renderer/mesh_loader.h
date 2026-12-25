@@ -3,8 +3,8 @@
 
 #include "renderer/mesh.h"
 
-MeshHandle MeshGenerateTriangle(Lifetime lifetime);
-MeshHandle MeshGenerateQuad(Lifetime lifetime, float width, float height);
-MeshHandle MeshLoadFromFile(Lifetime lifetime, const char* filename);
+MeshHandle MeshGenerateTriangle(AllocationType allocType);
+MeshHandle MeshGenerateQuad(float width, float height, AllocationType allocType = AllocationType::SCENE);
+MeshHandle MeshLoadFromFile(const char* filename, AllocationType allocType = AllocationType::SCENE);
 
 #endif // PJD_RENDERER_MESH_LOADER_H

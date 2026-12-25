@@ -35,7 +35,7 @@ struct SwapChainDesc
     uint32_t    BufferCount;
 };
 
-enum class Lifetime : uint8_t
+enum class AllocationType : uint8_t
 {
     PERSISTENT,
     SCENE,

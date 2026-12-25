@@ -11,6 +11,6 @@ void DumpExportTable(ArchiveHandle archive, const char* className);
 const struct ExportEntry* FindExportByName(ArchiveHandle archive, const char* name, const char* className);
 
 // class loaders
-MeshHandle LoadMeshFromArchive(ArchiveHandle archive, const char* name, Lifetime lifetime);
+MeshHandle LoadMeshFromArchive(ArchiveHandle archive, const char* name, AllocationType allocType);
 
 #endif // PJD_UARCH_LOADER_H

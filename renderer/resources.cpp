@@ -19,31 +19,31 @@ struct BufferSlot
 {
     void*      Data;
     size_t     Size;
-    LifetimeId Lifetime;
+    LifetimeId AllocationType;
 };
 
 struct InputLayoutSlot
 {
     InputLayout InputLayout;
-    LifetimeId  Lifetime;
+    LifetimeId  AllocationType;
 };
 
 struct PipelineSlot
 {
     Pipeline*  Data;
-    LifetimeId Lifetime;
+    LifetimeId AllocationType;
 };
 
 struct RenderTargetSlot
 {
     RenderTargetView View;
-    LifetimeId       Lifetime;
+    LifetimeId       AllocationType;
 };
 
 struct SamplerSlot
 {
     Sampler     State;
-    LifetimeId  Lifetime;
+    LifetimeId  AllocationType;
 };
 
 PJD_DEFINE_POOL(Buffer, MAX_BUFFERS);
@@ -75,15 +75,15 @@ static void ResetResourcePools()
     SamplerPoolReset();
 }
 
-static void ReleaseResourcePools(LifetimeId lifetime)
+static void ReleaseResourcePools(LifetimeId allocType)
 {
-    MeshPoolReleaseLifetime(lifetime);
-    TexturePoolReleaseLifetime(lifetime);
-    BufferPoolReleaseLifetime(lifetime);
-    InputLayoutPoolReleaseLifetime(lifetime);
-    PipelinePoolReleaseLifetime(lifetime);
-    RenderTargetPoolReleaseLifetime(lifetime);
-    SamplerPoolReleaseLifetime(lifetime);
+    MeshPoolReleaseLifetime(allocType);
+    TexturePoolReleaseLifetime(allocType);
+    BufferPoolReleaseLifetime(allocType);
+    InputLayoutPoolReleaseLifetime(allocType);
+    PipelinePoolReleaseLifetime(allocType);
+    RenderTargetPoolReleaseLifetime(allocType);
+    SamplerPoolReleaseLifetime(allocType);
 }
 
 bool ResourcesInitialize(const MemoryDesc& desc, size_t engineSize)
@@ -132,18 +132,18 @@ void ResourcesDestroy()
     ArenaDestroy(&ScratchMemory);
 }
 
-LifetimeId ResourcesGetLifetimeId(Lifetime lifetime)
+LifetimeId ResourcesGetLifetimeId(AllocationType allocType)
 {
-    assert(lifetime < Lifetime::COUNT);
-    if (lifetime == Lifetime::FRAME) {
+    assert(allocType < AllocationType::COUNT);
+    if (allocType == AllocationType::FRAME) {
         return (LifetimeId)(LIFETIME_ID_FRAME + FrameSlot);
     }
-    return (LifetimeId)lifetime;
+    return (LifetimeId)allocType;
 }
 
-Arena* ResourcesGetMemory(Lifetime lifetime)
+Arena* ResourcesGetMemory(AllocationType allocType)
 {
-    return &LifetimeMemory[ResourcesGetLifetimeId(lifetime)];
+    return &LifetimeMemory[ResourcesGetLifetimeId(allocType)];
 }
 
 Arena* ResourcesGetScratchMemory()
@@ -151,21 +151,21 @@ Arena* ResourcesGetScratchMemory()
     return &ScratchMemory;
 }
 
-static void ReleaseLifetimeId(LifetimeId lifetime)
+static void ReleaseLifetimeId(LifetimeId allocType)
 {
-    ReleaseResourcePools(lifetime);
+    ReleaseResourcePools(allocType);
 
-    ArenaReset(&LifetimeMemory[lifetime]);
-    ++ReleaseCounts[(int)lifetime];
+    ArenaReset(&LifetimeMemory[allocType]);
+    ++ReleaseCounts[(int)allocType];
 }
 
-void ResourcesRelease(Lifetime lifetime)
+void ResourcesRelease(AllocationType allocType)
 {
-    assert(lifetime == Lifetime::SCENE && "frame memory is released by ResourcesBeginFrame");
+    assert(allocType == AllocationType::SCENE && "frame memory is released by ResourcesBeginFrame");
 
     WaitIdle();
 
-    ReleaseLifetimeId((LifetimeId)lifetime);
+    ReleaseLifetimeId((LifetimeId)allocType);
 }
 
 void ResourcesBeginFrame()
@@ -173,29 +173,29 @@ void ResourcesBeginFrame()
     FrameSlotFences[FrameSlot] = GetLastSubmittedFence();
     FrameSlot = (FrameSlot + 1) % MAX_FRAMES_IN_FLIGHT;
 
-    const LifetimeId lifetime = (LifetimeId)(LIFETIME_ID_FRAME + FrameSlot);
-    FenceWait(max(FrameSlotFences[FrameSlot], LastUse[lifetime]));
-    ReleaseLifetimeId(lifetime);
+    const LifetimeId allocType = (LifetimeId)(LIFETIME_ID_FRAME + FrameSlot);
+    FenceWait(max(FrameSlotFences[FrameSlot], LastUse[allocType]));
+    ReleaseLifetimeId(allocType);
 }
 
-void ResourcesNotUse(LifetimeId lifetime, FenceValue fence)
+void ResourcesNotUse(LifetimeId allocType, FenceValue fence)
 {
-    assert(lifetime < LIFETIME_ID_COUNT);
-    LastUse[lifetime] = max(LastUse[lifetime], fence);
+    assert(allocType < LIFETIME_ID_COUNT);
+    LastUse[allocType] = max(LastUse[allocType], fence);
 }
 
-uint32_t ResourcesGetReleaseCount(LifetimeId lifetime)
+uint32_t ResourcesGetReleaseCount(LifetimeId allocType)
 {
-    assert(lifetime < LIFETIME_ID_COUNT);
-    return ReleaseCounts[lifetime];
+    assert(allocType < LIFETIME_ID_COUNT);
+    return ReleaseCounts[allocType];
 }
 
 // ----------------------------------------------------------------------------
 // Buffers
 // ----------------------------------------------------------------------------
-BufferHandle BufferCreate(Lifetime lifetime, size_t size, const void* initialData /*= NULL*/)
+BufferHandle BufferCreate(size_t size, const void* initialData /*= NULL*/, AllocationType allocType /*= AllocationType::SCENE*/)
 {
-    void* data = ArenaPush(ResourcesGetMemory(lifetime), size, BUFFER_ALIGNMENT);
+    void* data = ArenaPush(ResourcesGetMemory(allocType), size, BUFFER_ALIGNMENT);
     if (data == NULL) {
         return BufferHandle::INVALID;
     }
@@ -210,7 +210,7 @@ BufferHandle BufferCreate(Lifetime lifetime, size_t size, const void* initialDat
 
     slot->Data = data;
     slot->Size = size;
-    slot->Lifetime = ResourcesGetLifetimeId(lifetime);
+    slot->AllocationType = ResourcesGetLifetimeId(allocType);
 
     if (initialData) {
         memcpy(data, initialData, size);
@@ -239,7 +239,7 @@ bool BufferResolve(BufferHandle buffer, BufferView* view)
     {
         view->Data = slot->Data;
         view->Size = slot->Size;
-        view->Lifetime = slot->Lifetime;
+        view->AllocationType = slot->AllocationType;
         return true;
     }
     return false;
@@ -259,7 +259,7 @@ static void InputLayoutInitialize(InputLayout* layout, const InputElementDescrip
     layout->Normal = InputStreamElementByType(layout->Elements, numElements, InputElementType::NORMAL);
 }
 
-InputLayoutHandle InputLayoutCreate(Lifetime lifetime, const InputElementDescriptor* elements, int numElements)
+InputLayoutHandle InputLayoutCreate(const InputElementDescriptor* elements, int numElements, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     if (elements == NULL || numElements <= 0 || numElements >= MAX_INPUT_ELEMENTS)
     {
@@ -283,7 +283,7 @@ InputLayoutHandle InputLayoutCreate(Lifetime lifetime, const InputElementDescrip
     if (handle != InputLayoutHandle::INVALID)
     {
         InputLayoutInitialize(&slot->InputLayout, resolved, numElements);
-        slot->Lifetime = ResourcesGetLifetimeId(lifetime);
+        slot->AllocationType = ResourcesGetLifetimeId(allocType);
     }
     else {
         Trace("input layout ppol full (%d layouts)\n", MAX_INPUT_ELEMENTS);
@@ -332,7 +332,7 @@ static RasterizerState ResolveRasterizer(const RasterizerDesc& desc)
     return state;
 }
 
-PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
+PipelineHandle PipelineCreate(const PipelineDesc& desc, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     const InputLayout* layout = InputLayoutResolve(desc.Layout);
     if (layout == NULL)
@@ -347,7 +347,7 @@ PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
         return PipelineHandle::INVALID;
     }
 
-    Arena* allocator = ResourcesGetMemory(lifetime);
+    Arena* allocator = ResourcesGetMemory(allocType);
     size_t mark = ArenaMark(allocator);
 
     Pipeline* pipeline = ArenaPushArray<Pipeline>(allocator, 1);
@@ -367,7 +367,7 @@ PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
         InputLayoutInitialize(&pipeline->Layout, layout->Elements, layout->NumElements);
 
         slot->Data = pipeline;
-        slot->Lifetime = ResourcesGetLifetimeId(lifetime);
+        slot->AllocationType = ResourcesGetLifetimeId(allocType);
     }
     else
     {
@@ -378,13 +378,13 @@ PipelineHandle PipelineCreate(Lifetime lifetime, const PipelineDesc& desc)
     return handle;
 }
 
-const struct Pipeline* PipelineResolve(PipelineHandle pipeline, LifetimeId* lifetime)
+const struct Pipeline* PipelineResolve(PipelineHandle pipeline, LifetimeId* allocType)
 {
     const PipelineSlot* slot = PipelinePool.Get(pipeline);
     if (slot != NULL)
     {
-        if (lifetime) {
-            *lifetime = slot->Lifetime;
+        if (allocType) {
+            *allocType = slot->AllocationType;
         }
         return slot->Data;
     }
@@ -395,7 +395,7 @@ const struct Pipeline* PipelineResolve(PipelineHandle pipeline, LifetimeId* life
 // ----------------------------------------------------------------------------
 // Render Targets
 // ----------------------------------------------------------------------------
-RenderTargetHandle RenderTargetCreate(Lifetime lifetime, const RenderTargetDesc& desc)
+RenderTargetHandle RenderTargetCreate(const RenderTargetDesc& desc, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     if (desc.Width == 0 || desc.Height == 0 || desc.Width > MAX_RENDER_TARGET_WIDTH || desc.Height > MAX_RENDER_TARGET_HEIGHT)
     {
@@ -406,7 +406,7 @@ RenderTargetHandle RenderTargetCreate(Lifetime lifetime, const RenderTargetDesc&
     const int numTiles = RenderTargetTileCount((int)desc.Width, (int)desc.Height);
     const size_t numPixels = (size_t)numTiles * TILE_WIDTH * TILE_HEIGHT;
 
-    Arena* allocator = ResourcesGetMemory(lifetime);
+    Arena* allocator = ResourcesGetMemory(allocType);
     size_t mark = ArenaMark(allocator);
 
     RenderTargetView view =
@@ -443,7 +443,7 @@ RenderTargetHandle RenderTargetCreate(Lifetime lifetime, const RenderTargetDesc&
     *view.HiZGeneration = 0;
 
     slot->View = view;
-    slot->Lifetime = ResourcesGetLifetimeId(lifetime);
+    slot->AllocationType = ResourcesGetLifetimeId(allocType);
 
     return handle;
 }
@@ -461,7 +461,7 @@ bool RenderTargetGetSize(RenderTargetHandle renderTarget, uint32_t* width, uint3
     return true;
 }
 
-bool RenderTargetResolve(RenderTargetHandle renderTarget, RenderTargetView* view, LifetimeId* lifetime)
+bool RenderTargetResolve(RenderTargetHandle renderTarget, RenderTargetView* view, LifetimeId* allocType)
 {
     const RenderTargetSlot* slot = RenderTargetPool.Get(renderTarget);
     if (slot == NULL) {
@@ -469,7 +469,7 @@ bool RenderTargetResolve(RenderTargetHandle renderTarget, RenderTargetView* view
     }
 
     *view = slot->View;
-    *lifetime = slot->Lifetime;
+    *allocType = slot->AllocationType;
 
     return true;
 }
@@ -477,7 +477,7 @@ bool RenderTargetResolve(RenderTargetHandle renderTarget, RenderTargetView* view
 // ----------------------------------------------------------------------------
 // Render Targets
 // ----------------------------------------------------------------------------
-SamplerHandle SamplerCreate(Lifetime lifetime, const SamplerDesc& desc)
+SamplerHandle SamplerCreate(const SamplerDesc& desc, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     if (desc.Filter > SamplerFilter::UNREAL || desc.AddressU > TextureAddressMode::MIRROR_ONCE || desc.AddressV > TextureAddressMode::MIRROR_ONCE)
     {
@@ -510,7 +510,7 @@ SamplerHandle SamplerCreate(Lifetime lifetime, const SamplerDesc& desc)
         .MaxLOD = desc.MaxLOD,
         .PointWrap = desc.Filter == SamplerFilter::POINT && desc.AddressU == TextureAddressMode::WRAP && desc.AddressV == TextureAddressMode::WRAP
     };
-    slot->Lifetime = ResourcesGetLifetimeId(lifetime);
+    slot->AllocationType = ResourcesGetLifetimeId(allocType);
 
     return handle;
 }

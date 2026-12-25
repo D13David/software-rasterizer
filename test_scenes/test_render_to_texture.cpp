@@ -48,8 +48,8 @@ static rgba8 ShadeTextured(float mipLevel, const Interpolants* interp, const voi
 
 static bool Upload(const void* vertices, size_t vertexBytes, const uint32_t* indices, size_t numIndices, Mesh* mesh)
 {
-    mesh->Vertices = BufferCreate(Lifetime::SCENE, vertexBytes, vertices);
-    mesh->Indices = BufferCreate(Lifetime::SCENE, numIndices * sizeof(uint32_t), indices);
+    mesh->Vertices = BufferCreate(AllocationType::SCENE, vertexBytes, vertices);
+    mesh->Indices = BufferCreate(AllocationType::SCENE, numIndices * sizeof(uint32_t), indices);
     mesh->NumPrimitives = (int)(numIndices / 3);
     return BufferIsValid(mesh->Vertices) && BufferIsValid(mesh->Indices);
 }
@@ -77,8 +77,8 @@ bool SceneInitialize()
 {
     const vec3 white = { 1,1,1 };
 
-    InputLayoutHandle quadLayout = InputLayoutCreate(Lifetime::SCENE, QuadVertexLayout, PJD_ARRAY_SIZE(QuadVertexLayout));
-    QuadPipeline = PipelineCreate(Lifetime::SCENE, { .PixelShader = ShadeTextured, .Layout = quadLayout });
+    InputLayoutHandle quadLayout = InputLayoutCreate(AllocationType::SCENE, QuadVertexLayout, PJD_ARRAY_SIZE(QuadVertexLayout));
+    QuadPipeline = PipelineCreate(AllocationType::SCENE, { .PixelShader = ShadeTextured, .Layout = quadLayout });
 
     bool ok = true;
 
@@ -145,8 +145,8 @@ bool SceneInitialize()
     const uint32_t quadIndices[6] = { 0, 2, 1, 1, 2, 3 };
     ok &= Upload(quadVertices, sizeof(quadVertices), quadIndices, PJD_ARRAY_SIZE(quadIndices), &Quad);
 
-    OffscreenTarget = RenderTargetCreate(Lifetime::SCENE, { 256, 256 });
-    OffscreenTexture = TextureCreate(Lifetime::SCENE, 256, 256);
+    OffscreenTarget = RenderTargetCreate(AllocationType::SCENE, { 256, 256 });
+    OffscreenTexture = TextureCreate(AllocationType::SCENE, 256, 256);
 
     if (!ok || !PipelineIsValid(QuadPipeline) || !RenderTargetIsValid(OffscreenTarget) || !TextureIsValid(OffscreenTexture)) {
         return false;

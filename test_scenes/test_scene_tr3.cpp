@@ -216,7 +216,7 @@ static void FillEntityDrawInfo(const int16_t* data, DrawInfo* drawInfo);
 template<typename T>
 static T* AllocMemory(size_t count)
 {
-    T* ptr = ArenaPushArray<T>(ResourcesGetMemory(Lifetime::SCENE), count);
+    T* ptr = ArenaPushArray<T>(ResourcesGetMemory(AllocationType::SCENE), count);
     assert(ptr != NULL || count == 0);
     return ptr;
 }
@@ -278,10 +278,10 @@ static void LoadTextureAtlases(FILE* fp)
 
         //WriteToTgaFile(Format("atlas%d.tga", i), 256, 256, (uint8_t*)&buffer[0]);
 
-        TexturePage[i] = TextureCreateFromMemory(Lifetime::SCENE, buffer, 256, 256, { .Filter = TextureMipFilter::BOX_BLACK_TRANSPARENT, .MaxLevels = ATLAS_MIP_LEVELS });
+        TexturePage[i] = TextureCreateFromMemory(buffer, 256, 256, { .Filter = TextureMipFilter::BOX_BLACK_TRANSPARENT, .MaxLevels = ATLAS_MIP_LEVELS });
     }
 
-    TexturePage[MAX_TEXTURE_PAGES] = TextureCreateColor(Lifetime::SCENE, RGBA(255, 255, 255, 255));
+    TexturePage[MAX_TEXTURE_PAGES] = TextureCreateColor(RGBA(255, 255, 255, 255));
 
     for (int i = 0; i <= MAX_TEXTURE_PAGES; ++i)
     {
@@ -521,20 +521,20 @@ static rgba8 ShadePixelAlphaTest(float mipLevel, const Interpolants* interp, con
 
 bool SceneInitialize()
 {
-    Layout = InputLayoutCreate(Lifetime::SCENE, VertexLayout, VertexLayoutCount);
+    Layout = InputLayoutCreate(VertexLayout, VertexLayoutCount);
     if (!InputLayoutIsValid(Layout)) {
         return false;
     }
 
     for (int depthWrite = 0; depthWrite < 2; ++depthWrite)
     {
-        Pipelines[TR3_SHADER_LIT][depthWrite] = PipelineCreate(Lifetime::SCENE, { 
+        Pipelines[TR3_SHADER_LIT][depthWrite] = PipelineCreate({ 
             .PixelShader = ShadePixel, .Layout = Layout, .DepthWrite = depthWrite != 0 });
-        Pipelines[TR3_SHADER_LIGHTMAP][depthWrite] = PipelineCreate(Lifetime::SCENE, { 
+        Pipelines[TR3_SHADER_LIGHTMAP][depthWrite] = PipelineCreate({ 
             .PixelShader = ShadePixelLM, .Layout = Layout, .DepthWrite = depthWrite != 0 });
-        Pipelines[TR3_SHADER_ALPHA_TEST][depthWrite] = PipelineCreate(Lifetime::SCENE, { 
+        Pipelines[TR3_SHADER_ALPHA_TEST][depthWrite] = PipelineCreate({ 
             .PixelShader = ShadePixelAlphaTest, .ShaderCanDiscard = true, .Layout = Layout, .DepthWrite = depthWrite != 0 });
-        Pipelines[TR3_SHADER_ADDITIVE][depthWrite] = PipelineCreate(Lifetime::SCENE, {
+        Pipelines[TR3_SHADER_ADDITIVE][depthWrite] = PipelineCreate({
             .PixelShader = ShadePixelAlphaTest, .ShaderCanDiscard = true, .Layout = Layout, .DepthWrite = false,
             .BlendState = { 
                 .RenderTarget = {
@@ -546,7 +546,7 @@ bool SceneInitialize()
         });
     }
 
-    SampleBilinear = SamplerCreate(Lifetime::SCENE, { 
+    SampleBilinear = SamplerCreate({ 
         .Filter = SamplerFilter::BILINEAR, .AddressU = TextureAddressMode::CLAMP, .AddressV = TextureAddressMode::CLAMP, .BorderColor = { 0,0,0,0 } 
     });
 
@@ -900,8 +900,8 @@ static void RenderBatches(CommandList* commandList, bool depthWrite)
             CmdDrawTriangleList
             (
                 commandList,
-                BufferCreate(Lifetime::FRAME, batch->NumVertices * sizeof(Vertex), batch->Vertices),
-                BufferCreate(Lifetime::FRAME, batch->NumIndices * sizeof(uint32_t), batch->Indices),
+                BufferCreate(batch->NumVertices * sizeof(Vertex), batch->Vertices, AllocationType::FRAME),
+                BufferCreate(batch->NumIndices * sizeof(uint32_t), batch->Indices, AllocationType::FRAME),
                 batch->NumIndices / 3,
                 ProjectionMatrix
             );
