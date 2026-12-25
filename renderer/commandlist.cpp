@@ -173,7 +173,7 @@ void CmdResolveToTexture(CommandList* commandList, TextureHandle texture)
     }
 }
 
-void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform, bool parallel)
+void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform)
 {
     BufferView vertexBufferView, indexBufferView;
     if (numPrimivives <= 0 || !BufferResolve(vertices, &vertexBufferView) || !BufferResolve(indices, &indexBufferView)) {
@@ -185,7 +185,7 @@ void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, Buffer
     if (auto* cmd = CommandListRecord<CmdDataDrawTriangleList>(commandList))
     {
         cmd->NumPrimitives = numPrimivives;
-        cmd->Parallel = parallel;
+        cmd->Parallel = true;
         cmd->Vertices = vertexBufferView.Data;
         cmd->Indices = (const uint32_t*)indexBufferView.Data;
         Matrix4Copy(transform, cmd->Transform);

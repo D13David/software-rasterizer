@@ -70,7 +70,7 @@ static void Draw(CommandList* commandList, Mesh& mesh, mat4 world, mat4 viewProj
 {
     mat4 worldViewProj;
     Matrix4Mul(world, viewProj, worldViewProj);
-    CmdDrawTriangleList(commandList, mesh.Vertices, mesh.Indices, mesh.NumPrimitives, worldViewProj, true);
+    CmdDrawTriangleList(commandList, mesh.Vertices, mesh.Indices, mesh.NumPrimitives, worldViewProj);
 }
 
 bool SceneInitialize()

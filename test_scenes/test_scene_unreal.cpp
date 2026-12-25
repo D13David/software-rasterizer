@@ -98,7 +98,7 @@ static void DrawMesh(CommandList* commandList, MeshHandle mesh, PipelineHandle p
     CmdSetPipeline(commandList, pipeline);
     CmdSetSampler(commandList, MeshSampler);
 
-    MeshDraw(commandList, mesh, WorldViewProj, true);
+    MeshDraw(commandList, mesh, WorldViewProj);
 }
 
 void SceneRenderFrame(CommandList* commandList, RenderTargetHandle renderTarget)

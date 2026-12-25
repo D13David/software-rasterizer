@@ -46,6 +46,6 @@ void MeshUpdateFrameBlendAnims(MeshHandle mesh, int anim1, int anim2, int frame1
 
 InputLayoutHandle MeshGetInputLayout(MeshHandle mesh);
 
-void MeshDraw(struct CommandList* commandList, MeshHandle mesh, mat4 worldViewProj, bool parallel);
+void MeshDraw(struct CommandList* commandList, MeshHandle mesh, mat4 worldViewProj);
 
 #endif // PJD_RENDERER_MESH_H

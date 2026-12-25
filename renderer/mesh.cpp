@@ -197,7 +197,7 @@ InputLayoutHandle MeshGetInputLayout(MeshHandle mesh)
     return slot != NULL ? slot->Layout : InputLayoutHandle::INVALID;
 }
 
-void MeshDraw(CommandList* commandList, MeshHandle mesh, mat4 worldViewProj, bool parallel)
+void MeshDraw(CommandList* commandList, MeshHandle mesh, mat4 worldViewProj)
 {
     MeshSlot* slot = MeshPool.Get(mesh);
     if (slot == NULL) {
@@ -210,6 +210,6 @@ void MeshDraw(CommandList* commandList, MeshHandle mesh, mat4 worldViewProj, boo
     {
         const MeshSurfaceDesc* surface = &slot->Surfaces[i];
         CmdSetTexture(commandList, surface->Texture);
-        CmdDrawTriangleList(commandList, vertices, surface->IndexBuffer, surface->NumPrimitives, worldViewProj, parallel);
+        CmdDrawTriangleList(commandList, vertices, surface->IndexBuffer, surface->NumPrimitives, worldViewProj);
     }
 }
