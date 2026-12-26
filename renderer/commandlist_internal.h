@@ -19,6 +19,7 @@ enum class CmdType : uint8_t
     SETCONSTANTS,
     SETBLENDFACTOR,
     DRAWTRIANGLELIST,
+    DRAWTRIANGLELISTINDEXED,
     RESOLVE,
     RESOLVETOTEXTURE,
     SET2DTARGET,
@@ -35,7 +36,6 @@ struct CmdDataHeader
     uint8_t  Pad;
     uint16_t Size;
 };
-
 
 #define PJD_BEGIN_COMMAND(Name, CommandType)                    \
     struct PJD_ALIGN(DEFAULT_ALIGNMENT) CmdData##Name {         \
@@ -74,10 +74,16 @@ PJD_BEGIN_COMMAND(SetBlendFactor, SETBLENDFACTOR)
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(DrawTriangleList, DRAWTRIANGLELIST)
-    int NumPrimitives;
-    bool Parallel;
     const void* Vertices;
-    const uint32_t* Indices;
+    uint16_t NumPrimitives;
+    mat4 Transform;
+PJD_END_COMMAND()
+
+PJD_BEGIN_COMMAND(DrawTriangleListIndexed, DRAWTRIANGLELISTINDEXED)
+    const void* Vertices;
+    const void* Indices;
+    uint16_t NumPrimitives;
+    int Flags;
     mat4 Transform;
 PJD_END_COMMAND()
 

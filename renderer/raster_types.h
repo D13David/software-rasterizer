@@ -252,4 +252,27 @@ struct PipelineDesc
     InputLayoutHandle Layout = {};
 };
 
+enum class BufferType : uint8_t
+{
+    INDEX,
+    VERTEX,
+    RAW
+};
+
+enum class BufferFlags : uint8_t
+{
+    NONE = 0,
+    IB16 = 1
+};
+
+PJD_DEFINE_FLAGS(BufferFlags);
+
+struct BufferDesc
+{
+    size_t           Size = 0;
+    const void*      InitialData = NULL;
+    BufferType       Type = BufferType::RAW;
+    BufferFlags      Flags = BufferFlags::NONE;
+};
+
 #endif // PJD_RENDERER_RASTER_TYPES_H

@@ -257,14 +257,21 @@ struct ExportSpan
     uint32_t Count;
 };
 
+enum DrawFlags
+{
+    NONE = 0,
+    INDEX_STREAM_16BIT = 1
+};
+
 struct VertexTransformDraw
 {
     const void*         Data;
-    const uint32_t*     Indices;
+    const void*         Indices;
     const RasterizerState* Rasterizer;
     const InputLayout*  Layout;
     uint32_t            DrawIndex;
     mat4                Transform;
+    int                 Flags;
 };
 
 struct VertexTransformChunk
@@ -582,6 +589,7 @@ struct ExecuteSettings
 };
 
 void ExecuteDrawTriangleList(const struct CmdDataDrawTriangleList* cmd);
+void ExecuteDrawTriangleList(const struct CmdDataDrawTriangleListIndexed* cmd);
 void FlushPendingDraws(bool resetExportBuffer);
 
 extern const Pipeline* ExecPipeline;

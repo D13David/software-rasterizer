@@ -210,6 +210,6 @@ void MeshDraw(CommandList* commandList, MeshHandle mesh, mat4 worldViewProj)
     {
         const MeshSurfaceDesc* surface = &slot->Surfaces[i];
         CmdSetTexture(commandList, surface->Texture);
-        CmdDrawTriangleList(commandList, vertices, surface->IndexBuffer, surface->NumPrimitives, worldViewProj);
+        CmdDrawTriangleListIndexed(commandList, vertices, surface->IndexBuffer, surface->NumPrimitives, worldViewProj);
     }
 }

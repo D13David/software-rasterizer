@@ -51,6 +51,12 @@ enum Tr3Entities
     NUM_ENTITIES        = 374
 };
 
+enum Tr3RoomFlags
+{
+    ROOM_FLAG_WATER             = 1,
+    ROOM_FLAG_SKYBOX_VISIBLE    = 8
+};
+
 struct Tr3RoomStaticMesh
 {
     int32_t x, y, z;
@@ -79,19 +85,8 @@ typedef struct Tr3Room
     Tr3RoomStaticMesh* Meshes;
     uint16_t NumMeshes;
     vec3 Bounds[2];
+    uint16_t Flags;
 } Tr3Room;
-
-typedef struct Tr3QuadFace
-{
-    uint16_t Vertices[4];
-    uint16_t Texture;
-} Tr3QuadFace;
-
-typedef struct Tr3TriFace
-{
-    uint16_t Vertices[3];
-    uint16_t Texture;
-} Tr3TriFace;
 
 typedef struct Tr3Texture
 {
@@ -127,10 +122,8 @@ typedef struct Vertex
 typedef struct Batch
 {
     Vertex*     Vertices;
-    uint32_t*   Indices;
     int         Capacity;
     int         NumVertices;
-    int         NumIndices;
 } Batch;
 
 enum Tr3BatchType
@@ -145,13 +138,13 @@ enum Tr3BatchType
 typedef struct DrawInfo
 {
     const int16_t*  VertexBuffer;
-    Tr3QuadFace*    Quads;
+    const int16_t*  Quads;
+    const int16_t*  Tris;
+    const int16_t*  ColoredQuads;
+    const int16_t*  ColoredTris;
     int             NumQuads;
-    Tr3TriFace*     Tris;
     int             NumTris;
-    Tr3QuadFace*    ColoredQuads;
     int             NumColoredQuads;
-    Tr3TriFace*     ColoredTris;
     int             NumColoredTris;
     uint8_t         Stride;
 } DrawInfo;
@@ -159,8 +152,8 @@ typedef struct DrawInfo
 #define TRIANGLE_BUCKETS (MAX_TEXTURE_PAGES+1)
 
 // tomb raider 3 level data
-static uint8_t         Palette8[256 * 3];
-static uint8_t         Palette16[256 * 4];
+static uint8_t         Palette[256 * 3];
+static uint8_t         Palette32[256 * 4];
 static TextureHandle   TexturePage[MAX_TEXTURE_PAGES + 1];
 static int             TexturePageSize[MAX_TEXTURE_PAGES + 1][2];
 static uint16_t        NumRooms;
@@ -176,11 +169,8 @@ static Tr3Entity       Entities[NUM_ENTITIES];
 static Tr3StaticObject StaticObjects[MAX_STATIC_OBJECTS];
 
 static Vertex       SkyBatchVertices[TRIANGLE_BUCKETS][MAX_BATCH_SKY_VERTICES];
-static uint32_t     SkyBatchIndices[TRIANGLE_BUCKETS][MAX_BATCH_SKY_VERTICES];
 static Vertex       SolidBatchVertices[TRIANGLE_BUCKETS][2][MAX_BATCH_VERTICES];
-static uint32_t     SolidBatchIndices[TRIANGLE_BUCKETS][2][MAX_BATCH_VERTICES];
 static Vertex       AdditiveBatchVertices[TRIANGLE_BUCKETS][MAX_ADDITIVE_BATCH_VERTICES];
-static uint32_t     AdditiveBatchIndices[TRIANGLE_BUCKETS][MAX_ADDITIVE_BATCH_VERTICES];
 static Batch        PrimitiveBatches[TRIANGLE_BUCKETS][TR3_BATCH_COUNT];
 
 static vec3         PlayerPos;
@@ -250,11 +240,8 @@ static void ReadCountAndSkip(FILE* fp, int elementSize)
 
 static void LoadPalettes(FILE* fp)
 {
-    // 8 bit palette
-    fread(&Palette8, 3, 256, fp);
-
-    // 16 bit palette
-    fread(&Palette16, 4, 256, fp);
+    fread(&Palette, 3, 256, fp);
+    fread(&Palette32, 4, 256, fp);
 }
 
 static void LoadTextureAtlases(FILE* fp)
@@ -361,7 +348,7 @@ static void LoadRooms(FILE* fp)
         }
 
         Read<int16_t>(fp); // alternate room
-        Read<int16_t>(fp); // flags
+        Rooms[i].Flags = Read<int16_t>(fp);
         Read<uint8_t>(fp); // water scheme
         Read<uint8_t>(fp); // reverb info
         Read<uint8_t>(fp); // padding
@@ -497,7 +484,7 @@ static bool LoadTombRaider3Level(const char* path)
 
     fclose(fp);
 
-    DrawInfo drawInfo;
+   DrawInfo drawInfo;
     if (Entities[SKYBOX].NumMeshes != 0)
     {
         int16_t* mesh = Meshes[Entities[SKYBOX].MeshOffset];
@@ -505,13 +492,13 @@ static bool LoadTombRaider3Level(const char* path)
 
         for (int i = 0; i < drawInfo.NumColoredTris; ++i)
         {
-            Tr3TriFace* tri = &drawInfo.ColoredTris[i];
+            int16_t* tri = const_cast<int16_t*>(&drawInfo.ColoredTris[i*4]);
             
-            const int16_t* v0 = drawInfo.VertexBuffer + tri->Vertices[0] * drawInfo.Stride;
-            const int16_t* v1 = drawInfo.VertexBuffer + tri->Vertices[1] * drawInfo.Stride;
-            const int16_t* v2 = drawInfo.VertexBuffer + tri->Vertices[2] * drawInfo.Stride;
+            const int16_t* v0 = drawInfo.VertexBuffer + tri[0] * drawInfo.Stride;
+            const int16_t* v1 = drawInfo.VertexBuffer + tri[1] * drawInfo.Stride;
+            const int16_t* v2 = drawInfo.VertexBuffer + tri[2] * drawInfo.Stride;
             if (v0[1] > -500) {
-                tri->Texture = 6<<8;
+                tri[3] = 14 << 8;
             }
         }
     }
@@ -598,12 +585,12 @@ static void FillRoomDrawInfo(const int16_t* data, DrawInfo* drawInfo)
 
     // textured quads
     drawInfo->NumQuads = *data++;
-    drawInfo->Quads = (Tr3QuadFace*)data;
+    drawInfo->Quads = data;
     data += drawInfo->NumQuads * 5;
 
     // textured triangles
     drawInfo->NumTris = *data++;
-    drawInfo->Tris = (Tr3TriFace*)data;
+    drawInfo->Tris = data;
 
     drawInfo->Stride = 6;
 }
@@ -612,6 +599,7 @@ static void FillEntityDrawInfo(const int16_t* data, DrawInfo* drawInfo)
 {
     memset(drawInfo, 0, sizeof(DrawInfo));
 
+    // Centre (6 byte), CollRadius (4 byte)
     data += 5;
 
     // vertices
@@ -630,22 +618,22 @@ static void FillEntityDrawInfo(const int16_t* data, DrawInfo* drawInfo)
 
     // textured quads
     drawInfo->NumQuads = *data++;
-    drawInfo->Quads = (Tr3QuadFace*)data;
+    drawInfo->Quads = data;
     data += drawInfo->NumQuads * 5;
 
     // textures triangles
     drawInfo->NumTris = *data++;
-    drawInfo->Tris = (Tr3TriFace*)data;
+    drawInfo->Tris = data;
     data += drawInfo->NumTris * 4;
 
     // colored quads
     drawInfo->NumColoredQuads = *data++;
-    drawInfo->ColoredQuads = (Tr3QuadFace*)data;
+    drawInfo->ColoredQuads = data;
     data += drawInfo->NumColoredQuads * 5;
 
     // colored triangles
     drawInfo->NumColoredTris = *data++;
-    drawInfo->ColoredTris = (Tr3TriFace*)data;
+    drawInfo->ColoredTris = data;
     data += drawInfo->NumColoredTris * 4;
 
     drawInfo->Stride = 3;
@@ -670,7 +658,7 @@ static const vec3 DebugColors[15] =
     {1.0f, 1.0f, 1.0f}      // white
 };
 
-static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int16_t idx0, int16_t idx1, int16_t idx2, int16_t surfaceColorValue, bool textured, int bucketOverride)
+static void BatchTri(const int16_t* vbuf, const int16_t* ibuf, int stride, int16_t idx0, int16_t idx1, int16_t idx2, int16_t surfaceColorValue, bool textured, int bucketOverride)
 {
     Tr3Texture* texture = NULL;
     uint8_t* defaultColor = NULL;
@@ -694,7 +682,7 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
             }
         };
         texture = &Dummy;
-        defaultColor = Palette16 + ((surfaceColorValue >> 6) & 0x3fc);
+        defaultColor = Palette32 + ((surfaceColorValue >> 6) & 0x3fc);
     }
 
     uint16_t texturePage = texture->Page;
@@ -715,8 +703,6 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
         return;
     }
 
-    uint32_t baseIndex = batch.NumVertices;
-
     vec4 posVS[3];
     vec4 color[3];
 
@@ -733,7 +719,7 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
         Matrix4MulVec3(ObjectToView, tmp, 1, posVS[i]);
 
         uint8_t r, g, b;
-        if (stride == 6) 
+        if (stride == 6) // world geometry
         {
             r = ((vert[5] & 0x7c00) >> 10) << 3;
             g = ((vert[5] & 0x03e0) >> 5) << 3;
@@ -764,9 +750,9 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
             b = (b * fog) >> 8;
         }
 
-        color[i][0] = r / 255.0f;
-        color[i][1] = g / 255.0f;
-        color[i][2] = b / 255.0f;
+        color[i][0] = Clamp(r / 255.0f, 0.0f, 1.0f);
+        color[i][1] = Clamp(g / 255.0f, 0.0f, 1.0f);
+        color[i][2] = Clamp(b / 255.0f, 0.0f, 1.0f);
     }
 
 #define PUSH_VERTEX(index) do {                                   \
@@ -784,44 +770,36 @@ static void BatchTri(const int16_t* vbuf, const uint16_t* ibuf, int stride, int1
     PUSH_VERTEX(0);
     PUSH_VERTEX(1);
     PUSH_VERTEX(2);
-
-    batch.Indices[batch.NumIndices++] = baseIndex + 0;
-    batch.Indices[batch.NumIndices++] = baseIndex + 1;
-    batch.Indices[batch.NumIndices++] = baseIndex + 2;
 }
 
-static void BatchTris(const int16_t* vertexBuffer, int stride, int numTris, const Tr3TriFace* tris, bool textured, int bucketOverride)
+static void BatchTris(const int16_t* vertexBuffer, int stride, int numTris, const int16_t* faces, bool textured, int bucketOverride)
 {
-    for (int i = 0; i < numTris; ++i)
+    for (int i = 0; i < numTris; ++i, faces += 4)
     {
-        const Tr3TriFace* tri = &tris[i];
+        int16_t textureOrPaletteId = faces[3];
 
-        bool doubleSided = tri->Texture & 0x8000;
-
-        if (doubleSided) {
-            BatchTri(vertexBuffer, &tri->Vertices[0], stride, 0, 2, 1, tri->Texture, textured, bucketOverride);
+        if (textureOrPaletteId & 0x8000) {
+            BatchTri(vertexBuffer, &faces[0], stride, 0, 2, 1, textureOrPaletteId, textured, bucketOverride);
         }
 
-        BatchTri(vertexBuffer, &tri->Vertices[0], stride, 0, 1, 2, tri->Texture, textured, bucketOverride);
+        BatchTri(vertexBuffer, &faces[0], stride, 0, 1, 2, textureOrPaletteId, textured, bucketOverride);
     }
 }
 
-static void BatchQuads(const int16_t* vertexBuffer, int stride, int numQuads, const Tr3QuadFace* quads, bool textured, int bucketOverride)
+static void BatchQuads(const int16_t* vertexBuffer, int stride, int numQuads, const int16_t* faces, bool textured, int bucketOverride)
 {
-    for (int i = 0; i < numQuads; ++i)
+    for (int i = 0; i < numQuads; ++i, faces += 5)
     {
-        const Tr3QuadFace* quad = &quads[i];
+        int16_t textureOrPaletteId = faces[4];
 
-        bool doubleSided = quad->Texture & 0x8000;
-
-        if (doubleSided)
+        if (textureOrPaletteId & 0x8000)
         {
-            BatchTri(vertexBuffer, &quad->Vertices[0], stride, 0, 2, 1, quad->Texture, textured, bucketOverride);
-            BatchTri(vertexBuffer, &quad->Vertices[0], stride, 0, 3, 2, quad->Texture, textured, bucketOverride);
+            BatchTri(vertexBuffer, &faces[0], stride, 0, 2, 1, textureOrPaletteId, textured, bucketOverride);
+            BatchTri(vertexBuffer, &faces[0], stride, 0, 3, 2, textureOrPaletteId, textured, bucketOverride);
         }
 
-        BatchTri(vertexBuffer, &quad->Vertices[0], stride, 0, 1, 2, quad->Texture, textured, bucketOverride);
-        BatchTri(vertexBuffer, &quad->Vertices[0], stride,  0, 2, 3, quad->Texture, textured, bucketOverride);
+        BatchTri(vertexBuffer, &faces[0], stride, 0, 1, 2, textureOrPaletteId, textured, bucketOverride);
+        BatchTri(vertexBuffer, &faces[0], stride, 0, 2, 3, textureOrPaletteId, textured, bucketOverride);
     }
 }
 
@@ -846,10 +824,10 @@ static void InitializeBatches()
     for (int i = 0; i < TRIANGLE_BUCKETS; ++i)
     {
         for (int j = 1; j <= 2; ++j) {
-            PrimitiveBatches[i][j] = { SolidBatchVertices[i][j], SolidBatchIndices[i][j], MAX_BATCH_VERTICES, 0, 0 };
+            PrimitiveBatches[i][j] = { SolidBatchVertices[i][j], MAX_BATCH_VERTICES, 0 };
         }
-        PrimitiveBatches[i][TR3_BATCH_SKY] = { SkyBatchVertices[i], SkyBatchIndices[i], MAX_BATCH_SKY_VERTICES, 0, 0 };
-        PrimitiveBatches[i][TR3_BATCH_ADDITIVE] = { AdditiveBatchVertices[i], AdditiveBatchIndices[i], MAX_ADDITIVE_BATCH_VERTICES, 0, 0 };
+        PrimitiveBatches[i][TR3_BATCH_SKY] = { SkyBatchVertices[i], MAX_BATCH_SKY_VERTICES, 0 };
+        PrimitiveBatches[i][TR3_BATCH_ADDITIVE] = { AdditiveBatchVertices[i], MAX_ADDITIVE_BATCH_VERTICES, 0 };
     }
 }
 static rgba8 ShadePixelLM(float mipLevel, const Interpolants* interp, const void* constants, bool* discard)
@@ -899,7 +877,7 @@ static void RenderBatches(CommandList* commandList)
         for (int page = 0; page < TRIANGLE_BUCKETS; ++page)
         {
             Batch* batch = &PrimitiveBatches[page][type];
-            if (batch->NumIndices == 0) {
+            if (batch->NumVertices == 0) {
                 continue;
             }
 
@@ -910,8 +888,7 @@ static void RenderBatches(CommandList* commandList)
             (
                 commandList,
                 BufferCreate(batch->NumVertices * sizeof(Vertex), batch->Vertices, AllocationType::FRAME),
-                BufferCreate(batch->NumIndices * sizeof(uint32_t), batch->Indices, AllocationType::FRAME),
-                batch->NumIndices / 3,
+                batch->NumVertices / 3,
                 ProjectionMatrix
             );
         }
@@ -1214,14 +1191,14 @@ static void HandleInput()
 
     Matrix4CreateMatrixLookAt(PlayerPos, target, up, ViewMatrix);
 
-    Matrix4CreateMatrixPerspectiveFovLH(45.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 3, 300, ProjectionMatrix);
+    Matrix4CreateMatrixPerspectiveFovLH(45.0f, PJD_FB_WIDTH / (float)PJD_FB_HEIGHT, 3, 144, ProjectionMatrix);
 }
 
 void SceneRenderFrame(CommandList* commandList, RenderTargetHandle renderTarget)
 {
     HandleInput();
 
-    CmdClear(commandList, RGB(255, 255, 0));
+    CmdClear(commandList, RGB(0, 0, 0));
 
     InitializeBatches();
     RenderScene(commandList);

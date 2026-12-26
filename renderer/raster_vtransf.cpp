@@ -169,7 +169,10 @@ static void UpdateSpillKey(VertexTransformBatch* batch, uint64_t key)
     }
 }
 
-static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIEW_ONLY_ARG(VertexTransformStats* workerStats))
+enum class VertexFetchTag : uint8_t { VB, IB16, IB32 };
+
+template<VertexFetchTag Tag>
+static PJD_INLINE void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIEW_ONLY_ARG(VertexTransformStats* workerStats))
 {
     const VertexTransformChunk chunk = batch->Chunks[chunkIndex];
     VertexTransformDraw* draw = &batch->Draws[chunk.Draw];
@@ -230,9 +233,26 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
 
         for (; index < end && exportPtr < exportEndPtr; ++index)
         {
-            float* pos0 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, draw->Indices[index * 3 + 0]);
-            float* pos1 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, draw->Indices[index * 3 + 1]);
-            float* pos2 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, draw->Indices[index * 3 + 2]);
+            int addr0 = index * 3 + 1;
+            int addr1 = index * 3 + 2;
+            int addr2 = index * 3 + 0;
+
+            if constexpr (Tag == VertexFetchTag::IB16) 
+            {
+                addr1 = ((uint16_t*)draw->Indices)[addr0];
+                addr2 = ((uint16_t*)draw->Indices)[addr1];
+                addr0 = ((uint16_t*)draw->Indices)[addr2];
+            } 
+            else if constexpr (Tag == VertexFetchTag::IB32) 
+            {
+                addr1 = ((uint32_t*)draw->Indices)[addr0];
+                addr2 = ((uint32_t*)draw->Indices)[addr1];
+                addr0 = ((uint32_t*)draw->Indices)[addr2];
+            }
+
+            float* pos0 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, addr0);
+            float* pos1 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, addr1);
+            float* pos2 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, addr2);
 
             vec4 pos[3];
             Matrix4MulVec3(draw->Transform, pos0, 1, pos[0]);
@@ -256,19 +276,19 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
                   *norm[3] = { NormalDefault, NormalDefault, NormalDefault };
 
             if (inputElementTexcoord) {
-                tex[0] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, draw->Indices[index * 3 + 0]);
-                tex[1] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, draw->Indices[index * 3 + 1]);
-                tex[2] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, draw->Indices[index * 3 + 2]);
+                tex[0] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, addr0);
+                tex[1] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, addr1);
+                tex[2] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, addr2);
             }
             if (inputElementColor) {
-                col[0] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, draw->Indices[index * 3 + 0]);
-                col[1] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, draw->Indices[index * 3 + 1]);
-                col[2] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, draw->Indices[index * 3 + 2]);
+                col[0] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, addr0);
+                col[1] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, addr1);
+                col[2] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, addr2);
             }
             if (inputElementNormal) {
-                norm[0] = (float*)InputStreamElementPtr(draw->Data, inputElementNormal, stride, draw->Indices[index * 3 + 0]);
-                norm[1] = (float*)InputStreamElementPtr(draw->Data, inputElementNormal, stride, draw->Indices[index * 3 + 1]);
-                norm[2] = (float*)InputStreamElementPtr(draw->Data, inputElementNormal, stride, draw->Indices[index * 3 + 2]);
+                norm[0] = (float*)InputStreamElementPtr(draw->Data, inputElementNormal, stride, addr0);
+                norm[1] = (float*)InputStreamElementPtr(draw->Data, inputElementNormal, stride, addr1);
+                norm[2] = (float*)InputStreamElementPtr(draw->Data, inputElementNormal, stride, addr2);
             }
 
             ClipVertex input[3], clipped[12];
@@ -380,8 +400,21 @@ static void TransformChunks(size_t id, int chunkStart, int chunkEnd, void* conte
     assert(id < MAX_VERTEX_TRANSFORM_WORKERS);
 
     VertexTransformBatch* batch = (VertexTransformBatch*)context;
-    for (int chunk = chunkStart; chunk < chunkEnd; ++chunk) {
-        TransformChunk(batch, chunk RENDER_STATS_ONLY_ARG(&TransformWorkerStats[id].Stats));
+    for (int chunk = chunkStart; chunk < chunkEnd; ++chunk) 
+    {
+        const uint32_t drawIndex = batch->Chunks[chunk].Draw;
+        VertexTransformDraw* draw = &batch->Draws[drawIndex];
+        if (draw->Indices == NULL) {
+            TransformChunk<VertexFetchTag::VB>(batch, chunk RENDER_STATS_ONLY_ARG(&TransformWorkerStats[id].Stats));
+        }
+        else {
+            if (draw->Flags & DrawFlags::INDEX_STREAM_16BIT) {
+                TransformChunk<VertexFetchTag::IB16>(batch, chunk RENDER_STATS_ONLY_ARG(&TransformWorkerStats[id].Stats));
+            }
+            else {
+                TransformChunk<VertexFetchTag::IB32>(batch, chunk RENDER_STATS_ONLY_ARG(&TransformWorkerStats[id].Stats));
+            }
+        }
     }
 }
 

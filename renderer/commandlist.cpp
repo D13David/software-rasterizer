@@ -173,21 +173,39 @@ void CmdResolveToTexture(CommandList* commandList, TextureHandle texture)
     }
 }
 
-void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform)
+void CmdDrawTriangleList(CommandList* commandList, BufferHandle vertices, int numPrimivives, mat4 transform)
+{
+    BufferView vertexBufferView;
+    if (numPrimivives <= 0 || !BufferResolve(vertices, &vertexBufferView)) {
+        return;
+    }
+
+    if (auto* cmd = CommandListRecord<CmdDataDrawTriangleList>(commandList))
+    {
+        cmd->NumPrimitives = numPrimivives;
+        cmd->Vertices = vertexBufferView.Data;
+        Matrix4Copy(transform, cmd->Transform);
+        CommandListReference(commandList, vertexBufferView.AllocationType);
+    }
+}
+
+void CmdDrawTriangleListIndexed(CommandList* commandList, BufferHandle vertices, BufferHandle indices, int numPrimivives, mat4 transform)
 {
     BufferView vertexBufferView, indexBufferView;
     if (numPrimivives <= 0 || !BufferResolve(vertices, &vertexBufferView) || !BufferResolve(indices, &indexBufferView)) {
         return;
     }
 
-    assert((size_t)numPrimivives * 3 * sizeof(uint32_t) <= indexBufferView.Size);
+    const bool ib16 = (BufferGetFlags(indices) & BufferFlags::IB16) != BufferFlags::NONE;
 
-    if (auto* cmd = CommandListRecord<CmdDataDrawTriangleList>(commandList))
+    assert(!BufferIsValid(indices) || (size_t)numPrimivives * 3 * (ib16 ? sizeof(uint16_t) : sizeof(uint32_t)) <= indexBufferView.Size);
+
+    if (auto* cmd = CommandListRecord<CmdDataDrawTriangleListIndexed>(commandList))
     {
         cmd->NumPrimitives = numPrimivives;
-        cmd->Parallel = true;
         cmd->Vertices = vertexBufferView.Data;
-        cmd->Indices = (const uint32_t*)indexBufferView.Data;
+        cmd->Indices = indexBufferView.Data;
+        cmd->Flags |= ib16 ? DrawFlags::INDEX_STREAM_16BIT : DrawFlags::NONE;
         Matrix4Copy(transform, cmd->Transform);
         CommandListReference(commandList, vertexBufferView.AllocationType);
         CommandListReference(commandList, indexBufferView.AllocationType);

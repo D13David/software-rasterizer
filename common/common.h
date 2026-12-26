@@ -89,4 +89,13 @@ PJD_INLINE constexpr auto ArraySize(T(&arr)[N]) noexcept {
 #define PJD_MACRO_DISPATCH(macro, ...) \
     PJD_MACRO_GET(__VA_ARGS__, macro##_5, macro##_4, macro##_3, macro##_2, macro##_1)(__VA_ARGS__)
 
+#define PJD_DEFINE_FLAGS(Enum) \
+    constexpr Enum operator|(Enum a, Enum b) noexcept { using T = std::underlying_type_t<Enum>; return static_cast<Enum>(static_cast<T>(a) | static_cast<T>(b)); } \
+    constexpr Enum operator&(Enum a, Enum b) noexcept { using T = std::underlying_type_t<Enum>; return static_cast<Enum>(static_cast<T>(a) & static_cast<T>(b)); } \
+    constexpr Enum operator^(Enum a, Enum b) noexcept { using T = std::underlying_type_t<Enum>; return static_cast<Enum>(static_cast<T>(a) ^ static_cast<T>(b)); } \
+    constexpr Enum operator~(Enum a) noexcept { using T = std::underlying_type_t<Enum>; return static_cast<Enum>(~static_cast<T>(a)); } \
+    constexpr Enum& operator|=(Enum& a, Enum b) noexcept { return a = a | b; } \
+    constexpr Enum& operator&=(Enum& a, Enum b) noexcept { return a = a & b; } \
+    constexpr Enum& operator^=(Enum& a, Enum b) noexcept { return a = a ^ b; }
+
 #endif // PJD_COMMON_COMMON_H

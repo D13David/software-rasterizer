@@ -17,9 +17,11 @@
 
 struct BufferSlot
 {
-    void*      Data;
-    size_t     Size;
-    LifetimeId AllocationType;
+    void*       Data;
+    size_t      Size;
+    BufferType  Type;
+    BufferFlags Flags;
+    LifetimeId  AllocationType;
 };
 
 struct InputLayoutSlot
@@ -193,9 +195,9 @@ uint32_t ResourcesGetReleaseCount(LifetimeId allocType)
 // ----------------------------------------------------------------------------
 // Buffers
 // ----------------------------------------------------------------------------
-BufferHandle BufferCreate(size_t size, const void* initialData /*= NULL*/, AllocationType allocType /*= AllocationType::SCENE*/)
+BufferHandle BufferCreate(const BufferDesc& desc, AllocationType allocType /*= AllocationType::SCENE*/)
 {
-    void* data = ArenaPush(ResourcesGetMemory(allocType), size, BUFFER_ALIGNMENT);
+    void* data = ArenaPush(ResourcesGetMemory(allocType), desc.Size, BUFFER_ALIGNMENT);
     if (data == NULL) {
         return BufferHandle::INVALID;
     }
@@ -209,14 +211,21 @@ BufferHandle BufferCreate(size_t size, const void* initialData /*= NULL*/, Alloc
     }
 
     slot->Data = data;
-    slot->Size = size;
+    slot->Size = desc.Size;
+    slot->Type = desc.Type;
+    slot->Flags = desc.Flags;
     slot->AllocationType = ResourcesGetLifetimeId(allocType);
 
-    if (initialData) {
-        memcpy(data, initialData, size);
+    if (desc.InitialData) {
+        memcpy(data, desc.InitialData, desc.Size);
     }
 
     return handle;
+}
+
+BufferHandle BufferCreate(size_t size, const void* initialData /*= NULL*/, AllocationType allocType /*= AllocationType::SCENE*/)
+{
+    return BufferCreate({ .Size = size, .InitialData = initialData }, allocType);
 }
 
 void* BufferGetData(BufferHandle buffer)
@@ -231,6 +240,17 @@ size_t BufferGetSize(BufferHandle buffer)
     return slot ? BufferPool.Get(buffer)->Size : 0;
 }
 
+BufferType BufferGetType(BufferHandle buffer)
+{
+    BufferSlot* slot = BufferPool.Get(buffer);
+    return slot ? BufferPool.Get(buffer)->Type : BufferType::RAW;
+}
+
+BufferFlags BufferGetFlags(BufferHandle buffer)
+{
+    BufferSlot* slot = BufferPool.Get(buffer);
+    return slot ? BufferPool.Get(buffer)->Flags : BufferFlags::NONE;
+}
 bool BufferResolve(BufferHandle buffer, BufferView* view)
 {
     assert(view != NULL);

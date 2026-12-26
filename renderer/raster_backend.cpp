@@ -158,6 +158,9 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
         case CmdType::DRAWTRIANGLELIST:
             ExecuteDrawTriangleList((const CmdDataDrawTriangleList*)ptr);
             break;
+        case CmdType::DRAWTRIANGLELISTINDEXED:
+            ExecuteDrawTriangleList((const CmdDataDrawTriangleListIndexed*)ptr);
+            break;
         case CmdType::RESOLVE:
             ExecuteResolveFrameBuffer();
             break;

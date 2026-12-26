@@ -20,8 +20,11 @@ PJD_DECLARE_POOL(Sampler);
 
 // buffer resource API
 BufferHandle BufferCreate(size_t size, const void* initialData = NULL, AllocationType allocType = AllocationType::SCENE);
+BufferHandle BufferCreate(const BufferDesc& desc, AllocationType allocType = AllocationType::SCENE);
 void* BufferGetData(BufferHandle buffer);
 size_t BufferGetSize(BufferHandle buffer);
+BufferType BufferGetType(BufferHandle buffer);
+BufferFlags BufferGetFlags(BufferHandle buffer);
 bool BufferResolve(BufferHandle buffer, struct BufferView* view);
 
 // input layout API

@@ -177,7 +177,7 @@ static void TransformPendingDraws()
     }
 }
 
-void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
+static void ExecuteDrawTriangleList_(int numPrimitives, const void* vertices, const void* indices, int flags, const mat4 transform)
 {
     const Pipeline* pipeline = ExecPipeline;
     if (pipeline == NULL || !HasRenderTarget()) {
@@ -199,7 +199,6 @@ void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
     state.OpaqueOutput = pipeline->OutputMerger.Opaque;
     memcpy(state.BlendFactor, ExecBlendFactor, sizeof(state.BlendFactor));
 
-    const int numPrimitives = cmd->NumPrimitives;
     int first = 0;
 
     while (first < numPrimitives)
@@ -212,12 +211,13 @@ void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
         DrawStates[drawIndex] = state;
 
         VertexTransformDraw& draw = BatchDraws[drawIndex];
-        draw.Data = cmd->Vertices;
-        draw.Indices = cmd->Indices;
+        draw.Data = vertices;
+        draw.Indices = indices;
         draw.Rasterizer = &pipeline->Rasterizer;
         draw.Layout = &pipeline->Layout;
         draw.DrawIndex = drawIndex;
-        Matrix4Copy(cmd->Transform, draw.Transform);
+        draw.Flags = flags;
+        Matrix4Copy(transform, draw.Transform);
 
         PendingWireframe |= (state.Rasterizer->DrawMode == DrawMode::WIREFRAME);
 
@@ -230,6 +230,15 @@ void ExecuteDrawTriangleList(const CmdDataDrawTriangleList* cmd)
             };
         }
     }
+}
+
+void ExecuteDrawTriangleList(const struct CmdDataDrawTriangleList* cmd)
+{
+    ExecuteDrawTriangleList_(cmd->NumPrimitives, cmd->Vertices, NULL, 0, cmd->Transform);
+}
+void ExecuteDrawTriangleList(const struct CmdDataDrawTriangleListIndexed* cmd)
+{
+    ExecuteDrawTriangleList_(cmd->NumPrimitives, cmd->Vertices, cmd->Indices, cmd->Flags, cmd->Transform);
 }
 
 void FlushPendingDraws(bool resetExportBuffer)
