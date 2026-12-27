@@ -283,7 +283,7 @@ InputLayoutHandle InputLayoutCreate(const InputElementDescriptor* elements, int 
 {
     if (elements == NULL || numElements <= 0 || numElements >= MAX_INPUT_ELEMENTS)
     {
-        Trace("input layout need 1 to %d elements\n", MAX_INPUT_ELEMENTS);
+        Trace("input layout needs 1 to %d elements\n", MAX_INPUT_ELEMENTS);
         return InputLayoutHandle::INVALID;
     }
 
@@ -306,7 +306,7 @@ InputLayoutHandle InputLayoutCreate(const InputElementDescriptor* elements, int 
         slot->AllocationType = ResourcesGetLifetimeId(allocType);
     }
     else {
-        Trace("input layout ppol full (%d layouts)\n", MAX_INPUT_ELEMENTS);
+        Trace("input layout pool full (%d layouts)\n", MAX_INPUT_ELEMENTS);
     }
 
     return handle;
