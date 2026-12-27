@@ -11,7 +11,6 @@ struct Vertex
 };
 
 BufferHandle Vertices;
-BufferHandle Indices;
 InputLayoutHandle InputLayout;
 PipelineHandle Pipeline;
 
@@ -34,18 +33,16 @@ bool SceneInitialize()
         { { -1.0f, -1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } },
         { {  1.0f, -1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } },
     };
-    uint32_t indices[] = { 0,2,1 };
 
-    Vertices = BufferCreate(AllocationType::SCENE, sizeof(vertices), vertices);
-    Indices = BufferCreate(AllocationType::SCENE, sizeof(indices), indices);
-
-    if (!BufferIsValid(Vertices) || !BufferIsValid(Indices)) {
+    Vertices = BufferCreate({ .Type = BufferType::VERTEX, .Size = sizeof(vertices), .InitialData = vertices });
+    
+    if (!BufferIsValid(Vertices)) {
         return false;
     }
 
-    InputLayout = InputLayoutCreate(AllocationType::SCENE, LayoutElements, PJD_ARRAY_SIZE(LayoutElements));
+    InputLayout = InputLayoutCreate(LayoutElements, PJD_ARRAY_SIZE(LayoutElements));
 
-    Pipeline = PipelineCreate(AllocationType::SCENE, { 
+    Pipeline = PipelineCreate({ 
         .PixelShader = ShadePixel, .Layout = InputLayout,
         .RasterizerState = { .CullMode = CullMode::NONE }
     });
@@ -80,7 +77,7 @@ void SceneRenderFrame(CommandList* commandList, RenderTargetHandle renderTarget)
 
     CmdClear(commandList, COLOR(0.1, 0.1, 0.1));
     CmdSetPipeline(commandList, Pipeline);
-    CmdDrawTriangleList(commandList, Vertices, Indices, 1, WorldViewProj);
+    CmdDrawTriangleList(commandList, Vertices, 1, WorldViewProj);
 }
 
 void SceneRenderOverlay2D(CommandList* commandList, RenderTargetHandle renderTarget)
