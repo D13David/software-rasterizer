@@ -233,21 +233,21 @@ static PJD_INLINE void TransformChunk(VertexTransformBatch* batch, int chunkInde
 
         for (; index < end && exportPtr < exportEndPtr; ++index)
         {
-            int addr0 = index * 3 + 1;
-            int addr1 = index * 3 + 2;
-            int addr2 = index * 3 + 0;
+            int addr0 = index * 3 + 0;
+            int addr1 = index * 3 + 1;
+            int addr2 = index * 3 + 2;
 
             if constexpr (Tag == VertexFetchTag::IB16) 
             {
-                addr1 = ((uint16_t*)draw->Indices)[addr0];
-                addr2 = ((uint16_t*)draw->Indices)[addr1];
-                addr0 = ((uint16_t*)draw->Indices)[addr2];
+                addr0 = ((uint16_t*)draw->Indices)[index * 3 + 0];
+                addr1 = ((uint16_t*)draw->Indices)[index * 3 + 1];
+                addr2 = ((uint16_t*)draw->Indices)[index * 3 + 2];
             } 
             else if constexpr (Tag == VertexFetchTag::IB32) 
             {
-                addr1 = ((uint32_t*)draw->Indices)[addr0];
-                addr2 = ((uint32_t*)draw->Indices)[addr1];
-                addr0 = ((uint32_t*)draw->Indices)[addr2];
+                addr0 = ((uint32_t*)draw->Indices)[index * 3 + 0];
+                addr1 = ((uint32_t*)draw->Indices)[index * 3 + 1];
+                addr2 = ((uint32_t*)draw->Indices)[index * 3 + 2];
             }
 
             float* pos0 = (float*)InputStreamElementPtr(draw->Data, inputElementPosition, stride, addr0);

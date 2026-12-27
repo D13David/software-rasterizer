@@ -281,7 +281,7 @@ static void InputLayoutInitialize(InputLayout* layout, const InputElementDescrip
 
 InputLayoutHandle InputLayoutCreate(const InputElementDescriptor* elements, int numElements, AllocationType allocType /*= AllocationType::SCENE*/)
 {
-    if (elements == NULL || numElements <= 0 || numElements >= MAX_INPUT_ELEMENTS)
+    if (elements == NULL || numElements <= 0 || numElements > MAX_INPUT_ELEMENTS)
     {
         Trace("input layout needs 1 to %d elements\n", MAX_INPUT_ELEMENTS);
         return InputLayoutHandle::INVALID;

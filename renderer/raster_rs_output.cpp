@@ -1,6 +1,6 @@
 #include "renderer/raster_internal.h"
 
-PJD_ALIGN(16) static const uint8_t AlphaToCoverageQuadThreshold[2][2][4] =
+PJD_ALIGN(16) static const int32_t AlphaToCoverageQuadThreshold[2][2][4] =
 {
     { {  7, 135, 199,  71 }, { 39, 167, 231, 103 } },
     { { 55, 183, 247, 119 }, { 23, 151, 215,  87 } }
