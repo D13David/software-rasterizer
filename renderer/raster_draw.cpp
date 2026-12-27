@@ -173,7 +173,7 @@ static void TransformPendingDraws()
         chunk.NumPrimitives -= exported;
 
         // resume from the spilling chunk
-        TransformedChunks = (int)spillKey;
+        TransformedChunks = (int)spillChunk;
     }
 }
 

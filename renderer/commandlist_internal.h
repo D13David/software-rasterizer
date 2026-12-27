@@ -75,14 +75,14 @@ PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(DrawTriangleList, DRAWTRIANGLELIST)
     const void* Vertices;
-    uint16_t NumPrimitives;
+    uint32_t NumPrimitives;
     mat4 Transform;
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(DrawTriangleListIndexed, DRAWTRIANGLELISTINDEXED)
     const void* Vertices;
     const void* Indices;
-    uint16_t NumPrimitives;
+    uint32_t NumPrimitives;
     int Flags;
     mat4 Transform;
 PJD_END_COMMAND()
