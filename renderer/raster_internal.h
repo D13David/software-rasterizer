@@ -159,6 +159,7 @@ struct DepthStencilState
 {
     bool            DepthEnabled;
     bool            DepthWriteEnabled;
+    bool            HiZCull;
     ComparisonFunc  DepthFunc;
 };
 

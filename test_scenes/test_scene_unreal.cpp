@@ -15,7 +15,7 @@ int numMeshes;
 
 bool SceneInitialize()
 {
-    MeshSampler = SamplerCreate(AllocationType::SCENE, { .Filter = SamplerFilter::UNREAL });
+    MeshSampler = SamplerCreate({ .Filter = SamplerFilter::UNREAL });
 
     auto archive = OpenArchive("../Unreal/System/UnrealI.u");
     if (archive)
@@ -41,8 +41,8 @@ bool SceneInitialize()
             MeshHandle mesh = LoadMeshFromArchive(archive, loadInfos[i].name, AllocationType::SCENE);
             if (MeshIsValid(mesh)) 
             {
-                MeshSetSurfaceTexture(mesh, 0, TextureLoadFromFile(AllocationType::SCENE, loadInfos[i].skin));
-                MeshPipelines[numMeshes] = PipelineCreate(AllocationType::SCENE, { .Layout = MeshGetInputLayout(mesh), .DepthWrite = true });
+                MeshSetSurfaceTexture(mesh, 0, TextureLoadFromFile(loadInfos[i].skin));
+                MeshPipelines[numMeshes] = PipelineCreate({ .Layout = MeshGetInputLayout(mesh) });
                 Gmesh[numMeshes] = mesh;
                 numMeshes++;
             }

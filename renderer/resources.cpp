@@ -358,6 +358,7 @@ static DepthStencilState ResolveDepthStencil(const DepthStencilDesc& desc)
     state.DepthEnabled = desc.DepthEnabled;
     state.DepthWriteEnabled = desc.DepthWriteEnabled;
     state.DepthFunc = desc.DepthFunc;
+    state.HiZCull = desc.DepthEnabled && (desc.DepthFunc == ComparisonFunc::LESS || desc.DepthFunc == ComparisonFunc::LESS_EQUAL || desc.DepthFunc == ComparisonFunc::EQUAL);
     return state;
 }
 

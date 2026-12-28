@@ -123,8 +123,6 @@ static PJD_INLINE rgba8 SampleTextureFiltered(const TextureView& texture, const 
         }
         return LerpRGBA8(c0, SampleBilinear(GetMip(texture, mip + 1), u, v, sampler), f);
     }
-    default:
-        assert(false && "bad filter");
     }
     return SamplePoint(GetMip(texture, (int)(lod + 0.5f)), u, v, sampler);
 }

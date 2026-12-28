@@ -33,7 +33,8 @@ static PJD_INLINE uint8_t VertexOutcode(vec4 p)
     if (p[0] >  p[3]) outcode |= (1 << 1);
     if (p[1] < -p[3]) outcode |= (1 << 2);
     if (p[1] >  p[3]) outcode |= (1 << 3);
-    if (p[2] < -p[3]) outcode |= (1 << 4);
+    //if (p[2] < -p[3]) outcode |= (1 << 4);
+    if (p[2] < 0.0f) outcode |= (1 << 4);
     if (p[2] >  p[3]) outcode |= (1 << 5);
     return outcode;
 }
@@ -172,7 +173,7 @@ static void UpdateSpillKey(VertexTransformBatch* batch, uint64_t key)
 enum class VertexFetchTag : uint8_t { VB, IB16, IB32 };
 
 template<VertexFetchTag Tag>
-static PJD_INLINE void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIEW_ONLY_ARG(VertexTransformStats* workerStats))
+static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIEW_ONLY_ARG(VertexTransformStats* workerStats))
 {
     const VertexTransformChunk chunk = batch->Chunks[chunkIndex];
     VertexTransformDraw* draw = &batch->Draws[chunk.Draw];

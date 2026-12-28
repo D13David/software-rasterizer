@@ -205,7 +205,7 @@ void CmdDrawTriangleListIndexed(CommandList* commandList, BufferHandle vertices,
         cmd->NumPrimitives = numPrimivives;
         cmd->Vertices = vertexBufferView.Data;
         cmd->Indices = indexBufferView.Data;
-        cmd->Flags |= ib16 ? DrawFlags::INDEX_STREAM_16BIT : DrawFlags::NONE;
+        cmd->Flags = ib16 ? DrawFlags::INDEX_STREAM_16BIT : DrawFlags::NONE;
         Matrix4Copy(transform, cmd->Transform);
         CommandListReference(commandList, vertexBufferView.AllocationType);
         CommandListReference(commandList, indexBufferView.AllocationType);

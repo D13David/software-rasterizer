@@ -7,6 +7,8 @@
 #include "renderer/export_buffer.h"
 #include "renderer/render_stats.h"
 
+#include <float.h>
+
 #define I(idx, attr) interpolants[idx].attr
 
 #define HIZ_EPSILON 1e-5f
@@ -489,8 +491,10 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
     const int blockColumns = (blockMinX == blockMaxX) ? (1 << blockMinX) : 3;
     const int touchedBlocks = ((blockMinY == 0) ? blockColumns : 0) | ((blockMaxY == 1) ? blockColumns << 2 : 0);
 
+    const bool hizCull = state->DepthStencil->HiZCull;
+
     int visibleBlocks = touchedBlocks;
-    if (int testBlocks = touchedBlocks & hiz->FullBlocks)
+    if (int testBlocks = hizCull ? (touchedBlocks & hiz->FullBlocks) : 0)
     {
         const float vertexZMin = min3(planes->Z[0], planes->Z[1], planes->Z[2]);
         for (int block = 0; block < HIZ_BLOCKS_PER_TILE; ++block)
@@ -553,6 +557,10 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
             }
 
             hiz->FullBlocks |= 1 << block;
+        }
+
+        if (!hizCull) {
+            hiz->ZMax[block] = FLT_MAX;
         }
 
         hiz->DirtyBlocks |= 1 << block;
