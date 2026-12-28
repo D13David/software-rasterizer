@@ -30,6 +30,12 @@ struct InputLayoutSlot
     LifetimeId  AllocationType;
 };
 
+struct ShaderSlot
+{
+    ShaderDesc Desc;
+    LifetimeId AllocationType;
+};
+
 struct PipelineSlot
 {
     Pipeline*  Data;
@@ -50,6 +56,7 @@ struct SamplerSlot
 
 PJD_DEFINE_POOL(Buffer, MAX_BUFFERS);
 PJD_DEFINE_POOL(InputLayout, MAX_INPUT_LAYOUTS);
+PJD_DEFINE_POOL(Shader, MAX_SHADERS);
 PJD_DEFINE_POOL(Pipeline, MAX_PIPELINES);
 PJD_DEFINE_POOL(RenderTarget, MAX_RENDER_TARGETS);
 PJD_DEFINE_POOL(Sampler, MAX_SAMPLERS);
@@ -72,6 +79,7 @@ static void ResetResourcePools()
     InputLayoutPoolReset();
     TexturePoolReset();
     MeshPoolReset();
+    ShaderPoolReset();
     PipelinePoolReset();
     RenderTargetPoolReset();
     SamplerPoolReset();
@@ -83,6 +91,7 @@ static void ReleaseResourcePools(LifetimeId allocType)
     TexturePoolReleaseLifetime(allocType);
     BufferPoolReleaseLifetime(allocType);
     InputLayoutPoolReleaseLifetime(allocType);
+    ShaderPoolReleaseLifetime(allocType);
     PipelinePoolReleaseLifetime(allocType);
     RenderTargetPoolReleaseLifetime(allocType);
     SamplerPoolReleaseLifetime(allocType);
@@ -322,6 +331,31 @@ const InputLayout* InputLayoutResolve(InputLayoutHandle layout)
 }
 
 // ----------------------------------------------------------------------------
+// Shaders
+// ----------------------------------------------------------------------------
+ShaderHandle ShaderCreate(const ShaderDesc& desc, AllocationType allocType /*= Allocation::SCENE*/)
+{
+    if (desc.PixelShader == NULL)
+    {
+        Trace("Shader without a pixel shader function\n");
+        return ShaderHandle::INVALID;
+    }
+
+    ShaderSlot* slot;
+    ShaderHandle handle = ShaderPool.Allocate(&slot);
+    if (handle == ShaderHandle::INVALID)
+    {
+        Trace("shader pool full (%d shaders)\n", MAX_SHADERS);
+        return handle;
+    }
+
+    slot->Desc = desc;
+    slot->AllocationType = ResourcesGetLifetimeId(allocType);
+
+    return handle;
+}
+
+// ----------------------------------------------------------------------------
 // Pipeline Objects
 // ----------------------------------------------------------------------------
 static OutputMergerState ResolveOutputMerger(const BlendDesc& desc)
@@ -371,6 +405,18 @@ PipelineHandle PipelineCreate(const PipelineDesc& desc, AllocationType allocType
         return PipelineHandle::INVALID;
     }
 
+    ShaderDesc shader = { .PixelShader = ShadePixelDefault };
+    if (desc.PixelShader != ShaderHandle::INVALID)
+    {
+        const ShaderSlot* shaderSlot = ShaderPool.Get(desc.PixelShader);
+        if (shaderSlot == NULL)
+        {
+            Trace("pipeline with a destroyed or released shader\n");
+            return PipelineHandle::INVALID;
+        }
+        shader = shaderSlot->Desc;
+    }
+
     if (desc.BlendState.RenderTarget.BlendEnable && desc.BlendState.RenderTarget.LogicOpEnable)
     {
         Trace("pipeline without blending and a logic op, only one can be enabled\n");
@@ -389,8 +435,8 @@ PipelineHandle PipelineCreate(const PipelineDesc& desc, AllocationType allocType
     PipelineHandle handle = PipelinePool.Allocate(&slot);
     if (handle != PipelineHandle::INVALID)
     {
-        pipeline->PixelShader = desc.PixelShader ? desc.PixelShader : ShadePixelDefault;
-        pipeline->ShaderCanDiscard = desc.PixelShader ? desc.ShaderCanDiscard : false;
+        pipeline->PixelShader = shader.PixelShader;
+        pipeline->ShaderCanDiscard = shader.CanDiscard;
         pipeline->OutputMerger = ResolveOutputMerger(desc.BlendState);
         pipeline->Rasterizer = ResolveRasterizer(desc.RasterizerState);
         pipeline->DepthStencil = ResolveDepthStencil(desc.DepthStencilState);

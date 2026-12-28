@@ -14,6 +14,7 @@ PJD_DECLARE_POOL(Texture);
 PJD_DECLARE_POOL(Buffer);
 PJD_DECLARE_POOL(Mesh);
 PJD_DECLARE_POOL(InputLayout);
+PJD_DECLARE_POOL(Shader);
 PJD_DECLARE_POOL(Pipeline);
 PJD_DECLARE_POOL(RenderTarget);
 PJD_DECLARE_POOL(Sampler);
@@ -30,6 +31,9 @@ bool BufferResolve(BufferHandle buffer, struct BufferView* view);
 // input layout API
 InputLayoutHandle InputLayoutCreate(const InputElementDescriptor* elements, int numElements, AllocationType allocType = AllocationType::SCENE);
 const struct InputLayout* InputLayoutResolve(InputLayoutHandle layout);
+
+// shader API
+ShaderHandle ShaderCreate(const ShaderDesc& desc, AllocationType allocType = AllocationType::SCENE);
 
 // pipeline API
 PipelineHandle PipelineCreate(const PipelineDesc& desc, AllocationType allocType = AllocationType::SCENE);

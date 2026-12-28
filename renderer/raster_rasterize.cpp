@@ -48,7 +48,9 @@ static PJD_INLINE rgba8 ShadePixel(const DrawCallState* state, float mipLevel, c
     }
 #endif
 
-    return state->PixelShader(mipLevel, interp, state->Constants, discard);
+    const rgba8 color = state->PixelShader(mipLevel, interp, state->Constants, discard);
+    assert((!*discard || state->ShaderCanDiscard) && "pixel shader discards, but ShaderDesc::CanDiscard is not set to true");
+    return color;
 }
 
 template<bool opaque>

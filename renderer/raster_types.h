@@ -9,6 +9,7 @@ PJD_DEFINE_HANDLE(Texture)
 PJD_DEFINE_HANDLE(Buffer)
 PJD_DEFINE_HANDLE(Mesh)
 PJD_DEFINE_HANDLE(InputLayout);
+PJD_DEFINE_HANDLE(Shader);
 PJD_DEFINE_HANDLE(Pipeline);
 PJD_DEFINE_HANDLE(RenderTarget);
 PJD_DEFINE_HANDLE(Sampler);
@@ -128,6 +129,12 @@ struct Interpolants
 
 typedef rgba8(*PS)(float mipLevel, const Interpolants* interp, const void* constants, bool* discard);
 
+struct ShaderDesc
+{
+    PS      PixelShader = NULL;
+    bool    CanDiscard = false;
+};
+
 enum class BlendFactor : uint8_t
 {
     ZERO,
@@ -244,8 +251,7 @@ struct DepthStencilDesc
 
 struct PipelineDesc
 {
-    PS                PixelShader = NULL;
-    bool              ShaderCanDiscard = false;
+    ShaderHandle      PixelShader = {};
     BlendDesc         BlendState = {};
     RasterizerDesc    RasterizerState = {};
     DepthStencilDesc  DepthStencilState = {};
