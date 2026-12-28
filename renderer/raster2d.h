@@ -37,8 +37,6 @@ enum class Target2D : uint8_t
 #define MAX_2D_TEXT_LENGTH 1024
 
 void CmdSet2DTarget(CommandList* commandList, Target2D target);
-void CmdDrawPixel(CommandList* commandList, int x, int y, rgba8 color);
-void CmdDrawPixelToScreen(CommandList* commandList, int x, int y, rgba8 color);
 void CmdDrawLine(CommandList* commandList, int x0, int y0, int x1, int y1, rgba8 color, uint8_t thickness = 1, LineStyle style = LineStyle::SOLID_LINE);
 void CmdDrawRectangle(CommandList* commandList, int x, int y, int w, int h, rgba8 color, FillStyle style = FillStyle::SOLID_FILL);
 void CmdDrawCircle(CommandList* commandList, int cx, int cy, int radius, uint32_t color, FillStyle style = FillStyle::SOLID_FILL);

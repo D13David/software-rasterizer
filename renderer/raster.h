@@ -16,8 +16,6 @@ void BeginFrame();
 const void* PresentBegin();
 void PresentEnd();
 
-void FlushDraws();
-
 void SaveScreenshot(const char* filename);
 
 /*----------------------------------------------------------------------------

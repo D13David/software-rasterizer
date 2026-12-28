@@ -33,8 +33,6 @@ static BOOL         WireframeOverlay;
 static DebugMode    RequestedDebugMode;
 #endif //PJD_DEBUG_VIEW_ENABLED
 
-static void FlushPendingDraws(bool);
-
 static int NumWorkerThreads()
 {
 #if 0
