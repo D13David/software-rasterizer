@@ -103,7 +103,7 @@ static PJD_INLINE rgba8 SampleBilinearClamp(const MipView& mip, float u, float v
     const __m128i fy = _mm_set1_epi16((short)(int)((ty - (float)y0) * 256.0f));
     const __m128i one = _mm_set1_epi16(256);
 
-    const rgba8* row0 = mip.Data + min(max(y0, 0), mip.Height - 1) * mip.Width;
+    const rgba8* row0 = mip.Data + min(max(y0 + 0, 0), mip.Height - 1) * mip.Width;
     const rgba8* row1 = mip.Data + min(max(y0 + 1, 0), mip.Height - 1) * mip.Width;
 
     __m128i left, right;
@@ -120,7 +120,7 @@ static PJD_INLINE rgba8 SampleBilinearClamp(const MipView& mip, float u, float v
     }
 
     const __m128i rows = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(left, _mm_sub_epi16(one, fx)), _mm_mullo_epi16(right, fx)), 8);
-    const __m128i color = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(rows, _mm_sub_epi16(one, fy)), _mm_mullo_epi16(_mm_unpackhi_epi16(rows, rows), fy)), 8);
+    const __m128i color = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(rows, _mm_sub_epi16(one, fy)), _mm_mullo_epi16(_mm_unpackhi_epi64(rows, rows), fy)), 8);
     return (rgba8)_mm_cvtsi128_si32(_mm_packus_epi16(color, color));
 }
 
