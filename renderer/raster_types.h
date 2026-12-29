@@ -23,6 +23,8 @@ PJD_DEFINE_HANDLE(Sampler);
 
 #define MAX_DRAW_CONSTANTS          256
 
+#define MAX_TEXTURE_SLOTS           4
+
 #define SAMPLER_LOD_MAX 1000.0f
 
 typedef uint8_t LifetimeId;
@@ -125,6 +127,7 @@ struct Interpolants
     float    z, u, v; 
     float    nx, ny, nz;
     float    r, g, b;
+    float    u1, v1;
 };
 
 typedef rgba8(*PS)(float mipLevel, const Interpolants* interp, const void* constants, bool* discard);

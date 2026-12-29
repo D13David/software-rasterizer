@@ -81,6 +81,14 @@ struct TextureView
     size_t*     MipOffsets;
 };
 
+enum class SamplePath : uint8_t
+{
+    GENERIC,
+    POINT_WRAP,
+    UNREAL_WRAP,
+    BILINEAR_CLAMP
+};
+
 struct Sampler
 {
     SamplerFilter       Filter;
@@ -90,12 +98,20 @@ struct Sampler
     float               MipLODBias;
     float               MinLOD;
     float               MaxLOD;
-    bool                PointWrap;
+    SamplePath          Path;
 };
 
 inline constexpr Sampler DefaultSampler =
 {
-    SamplerFilter::POINT, TextureAddressMode::WRAP, TextureAddressMode::WRAP, 0, 0.0f, 0.0f, SAMPLER_LOD_MAX, true
+    SamplerFilter::POINT, TextureAddressMode::WRAP, TextureAddressMode::WRAP, 0, 0.0f, 0.0f, SAMPLER_LOD_MAX, SamplePath::POINT_WRAP
+};
+
+struct TextureBinding
+{
+    TextureView View;
+    Sampler     Sampler;
+    float       LodMin;
+    float       LodMax;
 };
 
 struct PJD_ALIGN(64) HiZTile
@@ -134,6 +150,7 @@ struct InputLayout
     uint32_t                      Stride;
     const InputElementDescriptor* Position;
     const InputElementDescriptor* Texcoord;
+    const InputElementDescriptor* Texcoord1;
     const InputElementDescriptor* Color;
     const InputElementDescriptor* Normal;
 };
@@ -180,12 +197,10 @@ struct DrawCallState
     const OutputMergerState* OutputMerger;
     const RasterizerState*   Rasterizer;
     const DepthStencilState* DepthStencil;
-    TextureView              Texture;
-    Sampler                  Sampler;
-    float                    LodMin;
-    float                    LodMax;
+    TextureBinding           Textures[MAX_TEXTURE_SLOTS];
     bool                     ShaderCanDiscard;
     bool                     OpaqueOutput;
+    bool                     HasTexcoord1;
     PJD_ALIGN(16) float      BlendFactor[4];
 };
 
@@ -250,6 +265,12 @@ struct PJD_ALIGN(64) ExportTriangle
 
 static_assert(sizeof(ExportTriangle) == 128, "ExportTriangle needs to stay within two cache-lines");
 static_assert(MAX_DRAWS_PER_FLUSH <= 65536, "ExportTriangle DrawIndex is 16 bits");
+
+struct ExportTexcoord1
+{
+    AttrPlane UOverW;
+    AttrPlane VOverW;
+};
 
 struct ExportSpan
 {
@@ -333,6 +354,7 @@ constexpr int SUBPIXEL_SCALE = 1 << SUBPIXEL_BITS;
 extern struct ThreadPool*    ThreadPool;
 extern RasterContext         Ctx;
 extern struct ExportBuffer*  ExportBuffer;
+extern ExportTexcoord1*      ExportTexcoords1;
 extern ScreenTile            TileBins[MAX_TILES];
 extern vec2i                 TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
 extern int                   CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
@@ -548,8 +570,6 @@ static PJD_INLINE void HiZTileClear(HiZTile* tile, float depth, uint32_t generat
 
 void WriteFramebufferDirect(int offset, rgba8 color);
 
-rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel);
-
 void RunVertexTransform(bool parallelize, VertexTransformBatch* batch, int firstChunk RENDER_STATS_ONLY_ARG(VertexTransformStats* stats));
 
 size_t BinningMemorySize();
@@ -589,13 +609,14 @@ struct ExecuteSettings
     uint8_t     DebugMode;
 };
 
+void ExecuteSetTexture(int slot, const TextureView& view);
+void ExecuteSetSampler(int slot, const Sampler& sampler);
 void ExecuteDrawTriangleList(const struct CmdDataDrawTriangleList* cmd);
 void ExecuteDrawTriangleList(const struct CmdDataDrawTriangleListIndexed* cmd);
 void FlushPendingDraws(bool resetExportBuffer);
 
 extern const Pipeline* ExecPipeline;
-extern TextureView     ExecTexture;
-extern Sampler         ExecSampler;
+extern TextureBinding  ExecTextures[MAX_TEXTURE_SLOTS];
 extern const void*     ExecConstants;
 extern float           ExecBlendFactor[4];
 extern Target2D        Exec2DTarget;

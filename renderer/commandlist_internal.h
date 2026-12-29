@@ -53,10 +53,12 @@ PJD_BEGIN_COMMAND(SetPipeline, SETPIPELINE)
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(SetTexture, SETTEXTURE)
+    int Slot;
     TextureView View;
 PJD_END_COMMAND()
 
 PJD_BEGIN_COMMAND(SetSampler, SETSAMPLER)
+    int Slot;
     Sampler State;
 PJD_END_COMMAND()
 

@@ -12,6 +12,7 @@
 
 #define EXPORT_BUFFER_SIZE (128 * 1024 * 1024)
 #define EXPORT_BUFFER_MAX_REGIONS (EXPORT_BUFFER_SIZE / (sizeof(ExportTriangle) * 8))
+#define EXPORT_BUFFER_MAX_TRIANGLES (EXPORT_BUFFER_SIZE / sizeof(ExportTriangle))
 #define THREAD_POOL_MAX_JOBS (1024 * 32)
 
 static_assert(MAX_RENDER_TARGET_WIDTH* SUBPIXEL_SCALE <= INT16_MAX && MAX_RENDER_TARGET_HEIGHT * SUBPIXEL_SCALE <= INT16_MAX, "screen positions are 16 bit fixed point");
@@ -22,6 +23,7 @@ vec2i               TileIndexToCoord[TILE_WIDTH * TILE_HEIGHT];
 int                 CoordToTileIndex[TILE_WIDTH][TILE_HEIGHT];
 
 DrawCallState       DrawStates[MAX_DRAWS_PER_FLUSH];
+ExportTexcoord1*    ExportTexcoords1;
 PJD_THREAD_LOCAL const DrawCallState* CurrentDrawState;
 
 static const uint32_t* PresentBuffer;
@@ -54,6 +56,7 @@ static size_t EnginePersistenceMemorySize(int numThreads)
 {
     return BinningMemorySize()
         + ExportBufferMemorySize(EXPORT_BUFFER_SIZE, EXPORT_BUFFER_MAX_REGIONS)
+        + ArenaPushSize(EXPORT_BUFFER_MAX_TRIANGLES * sizeof(ExportTexcoord1), 64)
         + SwapchainMemorySize()
         + ThreadPoolMemorySize(numThreads, THREAD_POOL_MAX_JOBS)
         + ArenaPushSize(EXPORT_BUFFER_MAX_REGIONS * sizeof(ExportSpan))
@@ -90,6 +93,9 @@ void RasterizerInitialize(const RasterizerInitDesc& init)
 
     ExportBuffer = ExportBufferCreate(persistentMemory, EXPORT_BUFFER_SIZE, EXPORT_BUFFER_MAX_REGIONS);
     assert(ExportBuffer != NULL);
+
+    ExportTexcoords1 = ArenaPushArray<ExportTexcoord1>(persistentMemory, EXPORT_BUFFER_MAX_TRIANGLES, 64);
+    CHECKED(ExportTexcoords1 != NULL);
 
     Batch.Draws = BatchDraws;
     Batch.Chunks = BatchChunks;

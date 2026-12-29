@@ -111,8 +111,13 @@ void CmdSetConstants(CommandList* commandList, const void* data, size_t size)
     }
 }
 
-void CmdSetTexture(CommandList* commandList, TextureHandle texture)
+void CmdSetTexture(CommandList* commandList, TextureHandle texture, int slot /*= 0*/)
 {
+    assert(slot >= 0 && slot < MAX_TEXTURE_SLOTS);
+    if (slot < 0 || slot >= MAX_TEXTURE_SLOTS) {
+        return;
+    }
+
     TextureView view;
     LifetimeId lifetime;
     if (!TextureResolve(texture, &view, &lifetime)) {
@@ -121,19 +126,27 @@ void CmdSetTexture(CommandList* commandList, TextureHandle texture)
     
     if (auto* cmd = CommandListRecord<CmdDataSetTexture>(commandList))
     {
+        cmd->Slot = slot;
         cmd->View = view;
         CommandListReference(commandList, lifetime);
     }
 }
 
-void CmdSetSampler(CommandList* commandList, SamplerHandle sampler)
+void CmdSetSampler(CommandList* commandList, SamplerHandle sampler, int slot /*= 0*/)
 {
+    assert(slot >= 0 && slot < MAX_TEXTURE_SLOTS);
+    if (slot < 0 || slot >= MAX_TEXTURE_SLOTS) {
+        return;
+    }
+
     Sampler state;
     if (!SamplerResolve(sampler, &state)) { 
         state = DefaultSampler;
     }
 
-    if (auto* cmd = CommandListRecord<CmdDataSetSampler>(commandList)) {
+    if (auto* cmd = CommandListRecord<CmdDataSetSampler>(commandList)) 
+    {
+        cmd->Slot = slot;
         cmd->State = state;
     }
 }

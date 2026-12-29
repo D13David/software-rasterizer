@@ -115,8 +115,11 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
 #endif // PJD_DEBUG_VIEW_ENABLED
 
     ExecPipeline = NULL;
-    ExecTexture = CheckerboardView;
-    ExecSampler = DefaultSampler;
+    for (int slot = 0; slot < MAX_TEXTURE_SLOTS; ++slot)
+    {
+        ExecTextures[slot].Sampler = DefaultSampler;
+        ExecuteSetTexture(slot, CheckerboardView);
+    }
     ExecConstants = NULL;
     for (float& factor : ExecBlendFactor) {
         factor = 1.0f;
@@ -144,10 +147,10 @@ void ExecuteCommandList(const CommandList* list, size_t endOffset, const Execute
             memcpy(ExecBlendFactor, ((const CmdDataSetBlendFactor*)ptr)->Factor, sizeof(ExecBlendFactor));
             break;
         case CmdType::SETTEXTURE:
-            ExecTexture = ((const CmdDataSetTexture*)ptr)->View;
+            ExecuteSetTexture(((const CmdDataSetTexture*)ptr)->Slot, ((const CmdDataSetTexture*)ptr)->View);
             break;
         case CmdType::SETSAMPLER:
-            ExecSampler = ((const CmdDataSetSampler*)ptr)->State;
+            ExecuteSetSampler(((const CmdDataSetSampler*)ptr)->Slot, ((const CmdDataSetSampler*)ptr)->State);
             break;
         case CmdType::SETRENDERTARGET:
             ExecuteSetRenderTarget(((const CmdDataSetRenderTarget*)ptr)->Target);

@@ -10,6 +10,7 @@ struct ClipVertex
 {
     vec4    ClipSpacePos;
     vec2    TexCoords;
+    vec2    TexCoords1;
     vec3    Color;
     vec3    Normal;
 };
@@ -45,6 +46,7 @@ static PJD_INLINE ClipVertex Clip(const ClipVertex* v0, const ClipVertex* v1, fl
     float alpha = dot0 / (dot0 - dot1);
     Vec4Lerp(v0->ClipSpacePos, v1->ClipSpacePos, alpha, out.ClipSpacePos);
     Vec2Lerp(v0->TexCoords, v1->TexCoords, alpha, out.TexCoords);
+    Vec2Lerp(v0->TexCoords1, v1->TexCoords1, alpha, out.TexCoords1);
     Vec3Lerp(v0->Color, v1->Color, alpha, out.Color);
     Vec3Lerp(v0->Normal, v1->Normal, alpha, out.Normal);
     return out;
@@ -128,7 +130,7 @@ static int ClipTriangleAgainstFrustum(ClipVertex verts[3], uint8_t m0, uint8_t m
     return count;
 }
 
-static PJD_INLINE void ExportTriangleAttributes(const TriSetup* setup, const ClipVertex& v0, const ClipVertex& v1, const ClipVertex& v2, ExportAttributes* out)
+static PJD_INLINE void ExportTriangleAttributes(const TriSetup* setup, const ClipVertex& v0, const ClipVertex& v1, const ClipVertex& v2, ExportAttributes* out, ExportTexcoord1* outTexcoord1)
 {
     TriEdges edges;
     TriSetupComputeEdges(setup, &edges);
@@ -143,6 +145,12 @@ static PJD_INLINE void ExportTriangleAttributes(const TriSetup* setup, const Cli
     out->InvW   = SetupAttributePlane(setup, &edges, invW0, invW1, invW2);
     out->UOverW = SetupAttributePlane(setup, &edges, v0.TexCoords[0] * invW0, v1.TexCoords[0] * invW1, v2.TexCoords[0] * invW2);
     out->VOverW = SetupAttributePlane(setup, &edges, v0.TexCoords[1] * invW0, v1.TexCoords[1] * invW1, v2.TexCoords[1] * invW2);
+
+    if (outTexcoord1)
+    {
+        outTexcoord1->UOverW = SetupAttributePlane(setup, &edges, v0.TexCoords1[0] * invW0, v1.TexCoords1[0] * invW1, v2.TexCoords1[0] * invW2);
+        outTexcoord1->VOverW = SetupAttributePlane(setup, &edges, v0.TexCoords1[1] * invW0, v1.TexCoords1[1] * invW1, v2.TexCoords1[1] * invW2);
+    }
 
     const ClipVertex* vertices[] = { &v0, &v1, &v2 };
     for (int v = 0; v < 3; ++v)
@@ -186,6 +194,7 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
     assert(inputElementPosition != NULL);
 
     const InputElementDescriptor* inputElementTexcoord = layout->Texcoord;
+    const InputElementDescriptor* inputElementTexcoord1 = layout->Texcoord1;
     const InputElementDescriptor* inputElementColor    = layout->Color;
     const InputElementDescriptor* inputElementNormal   = layout->Normal;
 
@@ -273,6 +282,7 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
             }
 
             float *tex[3]  = { TexCoordDefault, TexCoordDefault, TexCoordDefault },
+                  *tex1[3] = { TexCoordDefault, TexCoordDefault, TexCoordDefault },
                   *col[3]  = { ColorDefault, ColorDefault, ColorDefault },
                   *norm[3] = { NormalDefault, NormalDefault, NormalDefault };
 
@@ -280,6 +290,11 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
                 tex[0] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, addr0);
                 tex[1] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, addr1);
                 tex[2] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord, stride, addr2);
+            }
+            if (inputElementTexcoord1) {
+                tex1[0] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord1, stride, addr0);
+                tex1[1] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord1, stride, addr1);
+                tex1[2] = (float*)InputStreamElementPtr(draw->Data, inputElementTexcoord1, stride, addr2);
             }
             if (inputElementColor) {
                 col[0] = (float*)InputStreamElementPtr(draw->Data, inputElementColor, stride, addr0);
@@ -314,6 +329,7 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
                 {
                     Vec4Copy(pos[i], input[i].ClipSpacePos);
                     Vec2Copy(tex[i], input[i].TexCoords);
+                    Vec2Copy(tex1[i], input[i].TexCoords1);
                     Vec3Copy(col[i], input[i].Color);
                     Vec3Copy(norm[i], input[i].Normal);
                 }
@@ -327,6 +343,7 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
                 {
                     Vec4Copy(pos[i], clipped[i].ClipSpacePos);
                     Vec2Copy(tex[i], clipped[i].TexCoords);
+                    Vec2Copy(tex1[i], clipped[i].TexCoords1);
                     Vec3Copy(col[i], clipped[i].Color);
                     Vec3Copy(norm[i], clipped[i].Normal);
                 }
@@ -374,7 +391,8 @@ static void TransformChunk(VertexTransformBatch* batch, int chunkIndex DEBUG_VIE
 
                 SetupTriangle(x0, y0, x1, y1, x2, y2, area, &exportPtr->Setup);
 
-                ExportTriangleAttributes(&exportPtr->Setup, v0, v1, v2, &exportPtr->Planes);
+                ExportTexcoord1* exportTexcoord1 = inputElementTexcoord1 ? &ExportTexcoords1[exportPtr - exportBase] : NULL;
+                ExportTriangleAttributes(&exportPtr->Setup, v0, v1, v2, &exportPtr->Planes, exportTexcoord1);
                 exportPtr->DrawIndex = (uint16_t)draw->DrawIndex;
                 exportPtr->Pad1 = 0;
                 exportPtr->Pad2 = 0;

@@ -21,6 +21,6 @@ void SaveScreenshot(const char* filename);
 /*----------------------------------------------------------------------------
     Shader API
 ----------------------------------------------------------------------------*/
-rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel);
+rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel, int slot = 0);
 
 #endif // PJD_RENDERER_RASTER_H

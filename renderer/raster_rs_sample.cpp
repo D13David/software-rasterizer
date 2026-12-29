@@ -10,7 +10,7 @@ struct MipView
 static PJD_INLINE int FloorToInt(float x)
 {
     const int i = (int)x;
-    return i - (i < (float)i);
+    return i - (x < (float)i);
 }
 
 static PJD_INLINE float ReduceCoordinate(float u, TextureAddressMode mode)
@@ -91,19 +91,56 @@ static PJD_INLINE rgba8 SampleBilinear(const MipView& mip, float u, float v, con
     return LerpRGBA8(top, bottom, fy);
 }
 
+static PJD_INLINE rgba8 SampleBilinearClamp(const MipView& mip, float u, float v)
+{
+    const float tx = Clamp(u, -2.0f, 2.0f) * mip.Width - 0.5f;
+    const float ty = Clamp(v, -2.0f, 2.0f) * mip.Height - 0.5f;
+
+    const int x0 = FloorToInt(tx);
+    const int y0 = FloorToInt(ty);
+
+    const __m128i fx = _mm_set1_epi16((short)(int)((tx - (float)x0) * 256.0f));
+    const __m128i fy = _mm_set1_epi16((short)(int)((ty - (float)y0) * 256.0f));
+    const __m128i one = _mm_set1_epi16(256);
+
+    const rgba8* row0 = mip.Data + min(max(y0, 0), mip.Height - 1) * mip.Width;
+    const rgba8* row1 = mip.Data + min(max(y0 + 1, 0), mip.Height - 1) * mip.Width;
+
+    __m128i left, right;
+    if (x0 >= 0 && x0 + 1 < mip.Width)
+    {
+        const __m128i texels = _mm_unpacklo_epi32(_mm_loadl_epi64((const __m128i*)(row0 + x0)), _mm_loadl_epi64((const __m128i*)(row1 + x0)));
+        left = _mm_unpacklo_epi8(texels, _mm_setzero_si128());
+        right = _mm_unpackhi_epi8(texels, _mm_setzero_si128());
+    }
+    else
+    {
+        const int x = x0 < 0 ? 0 : mip.Width - 1;
+        left = right = _mm_unpacklo_epi8(_mm_unpacklo_epi32(_mm_cvtsi32_si128((int)row0[x]), _mm_cvtsi32_si128((int)row1[x])), _mm_setzero_si128());
+    }
+
+    const __m128i rows = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(left, _mm_sub_epi16(one, fx)), _mm_mullo_epi16(right, fx)), 8);
+    const __m128i color = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(rows, _mm_sub_epi16(one, fy)), _mm_mullo_epi16(_mm_unpackhi_epi16(rows, rows), fy)), 8);
+    return (rgba8)_mm_cvtsi128_si32(_mm_packus_epi16(color, color));
+}
+
+static PJD_INLINE void ApplyUnrealShift(const TextureView& texture, int sx, int sy, float* u, float* v)
+{
+    static constexpr float shift[2][4] =
+    {
+        { -0.5f, -1.0f,  0.0f,  0.5f },
+        { -1.0f,  0.0f,  0.5f, -0.5f }
+    };
+
+    const int index = ((sx & 1) << 1) | (sy & 1);
+    *u += shift[0][index] / texture.Width;
+    *v += shift[1][index] / texture.Height;
+}
+
 static PJD_INLINE rgba8 SampleTextureFiltered(const TextureView& texture, const Sampler& sampler, int sx, int sy, float u, float v, float lod)
 {
-    if (sampler.Filter == SamplerFilter::UNREAL)
-    {
-        static constexpr float shift[2][4] =
-        {
-            { -0.5f, -1.0f,  0.0f,  0.5f },
-            { -1.0f,  0.0f,  0.5f, -0.5f }
-        };
-
-        const int index = ((sx & 1) << 1) | (sy & 1);
-        u += shift[0][index] / texture.Width;
-        v += shift[1][index] / texture.Height;
+    if (sampler.Filter == SamplerFilter::UNREAL) {
+        ApplyUnrealShift(texture, sx, sy, &u, &v);
     }
 
     u = ReduceCoordinate(u, sampler.AddressU);
@@ -123,26 +160,41 @@ static PJD_INLINE rgba8 SampleTextureFiltered(const TextureView& texture, const 
         }
         return LerpRGBA8(c0, SampleBilinear(GetMip(texture, mip + 1), u, v, sampler), f);
     }
+    case SamplerFilter::POINT:
+    case SamplerFilter::UNREAL:
+        break;
+    default:
+        assert(false && "bad filter");
     }
     return SamplePoint(GetMip(texture, (int)(lod + 0.5f)), u, v, sampler);
 }
 
-rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel)
+rgba8 SampleTextureLod(int sx, int sy, float u, float v, float mipLevel, int slot /*= 0*/)
 {
     const DrawCallState* state = CurrentDrawState;
     assert(state != NULL);
-    const TextureView& texture = state->Texture;
-    const Sampler& sampler = state->Sampler;
+    assert(slot >= 0 && slot < MAX_TEXTURE_SLOTS);
+    const TextureBinding& binding = state->Textures[slot];
+    const TextureView& texture = binding.View;
+    const Sampler& sampler = binding.Sampler;
 
     assert(texture.Data != NULL);
 
-    const float lod = min(max(mipLevel, state->LodMin), state->LodMax);
+    const float lod = min(max(mipLevel, binding.LodMin), binding.LodMax);
 
-    if (!sampler.PointWrap) {
+    switch (sampler.Path)
+    {
+    case SamplePath::BILINEAR_CLAMP:
+        return SampleBilinearClamp(GetMip(texture, (int)(lod + 0.5f)), u, v);
+    case SamplePath::GENERIC:
         return SampleTextureFiltered(texture, sampler, sx, sy, u, v, lod);
+    case SamplePath::UNREAL_WRAP:
+        ApplyUnrealShift(texture, sx, sy, &u, &v);
+        break;
+    case SamplePath::POINT_WRAP:
+        break;
     }
 
-    // fast path of previous default sampler
     const MipView mip = GetMip(texture, (int)(lod + 0.5f));
     u -= floorf(u);
     v -= floorf(v);

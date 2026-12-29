@@ -17,8 +17,8 @@ FenceValue GetLastSubmittedFence();
 void WaitIdle();
 
 void CmdClear(CommandList* commandList, rgba8 color);
-void CmdSetTexture(CommandList* commandList, TextureHandle texture);
-void CmdSetSampler(CommandList* commandList, SamplerHandle sampler);
+void CmdSetTexture(CommandList* commandList, TextureHandle texture, int slot = 0);
+void CmdSetSampler(CommandList* commandList, SamplerHandle sampler, int slot = 0);
 void CmdSetRenderTarget(CommandList* commandList, RenderTargetHandle target);
 void CmdSetPipeline(CommandList* commandList, PipelineHandle pipeline);
 void CmdSetConstants(CommandList* commandList, const void* data, size_t size);

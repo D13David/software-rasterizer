@@ -284,6 +284,7 @@ static void InputLayoutInitialize(InputLayout* layout, const InputElementDescrip
     layout->Stride = (uint32_t)InputStreamStride(layout->Elements, numElements);
     layout->Position = InputStreamElementByType(layout->Elements, numElements, InputElementType::POSITION);
     layout->Texcoord = InputStreamElementByType(layout->Elements, numElements, InputElementType::TEXCOORD);
+    layout->Texcoord1 = InputStreamElementByType(layout->Elements, numElements, InputElementType::TEXCOORD, 1);
     layout->Color = InputStreamElementByType(layout->Elements, numElements, InputElementType::COLOR);
     layout->Normal = InputStreamElementByType(layout->Elements, numElements, InputElementType::NORMAL);
 }
@@ -471,6 +472,25 @@ const struct Pipeline* PipelineResolve(PipelineHandle pipeline, LifetimeId* allo
 // ----------------------------------------------------------------------------
 // Render Targets
 // ----------------------------------------------------------------------------
+static SamplePath SelectSamplePath(const SamplerDesc& desc)
+{
+    if (desc.AddressU != desc.AddressV) {
+        return SamplePath::GENERIC;
+    }
+
+    if (desc.AddressU == TextureAddressMode::WRAP)
+    {
+        if (desc.Filter == SamplerFilter::POINT) return SamplePath::POINT_WRAP;
+        if (desc.Filter == SamplerFilter::UNREAL) return SamplePath::UNREAL_WRAP;
+    }
+
+    if (desc.AddressU == TextureAddressMode::CLAMP && desc.Filter == SamplerFilter::BILINEAR) {
+        return SamplePath::BILINEAR_CLAMP;
+    }
+
+    return SamplePath::GENERIC;
+}
+
 RenderTargetHandle RenderTargetCreate(const RenderTargetDesc& desc, AllocationType allocType /*= AllocationType::SCENE*/)
 {
     if (desc.Width == 0 || desc.Height == 0 || desc.Width > MAX_RENDER_TARGET_WIDTH || desc.Height > MAX_RENDER_TARGET_HEIGHT)
@@ -584,7 +604,7 @@ SamplerHandle SamplerCreate(const SamplerDesc& desc, AllocationType allocType /*
         .MipLODBias = desc.MipLODBias,
         .MinLOD = desc.MinLOD,
         .MaxLOD = desc.MaxLOD,
-        .PointWrap = desc.Filter == SamplerFilter::POINT && desc.AddressU == TextureAddressMode::WRAP && desc.AddressV == TextureAddressMode::WRAP
+        .Path = SelectSamplePath(desc)
     };
     slot->AllocationType = ResourcesGetLifetimeId(allocType);
 

@@ -5,8 +5,7 @@
 #include <algorithm>
 
 const Pipeline* ExecPipeline;
-TextureView     ExecTexture;
-Sampler         ExecSampler;
+TextureBinding  ExecTextures[MAX_TEXTURE_SLOTS];
 const void*     ExecConstants;
 float           ExecBlendFactor[4];
 Target2D        Exec2DTarget;
@@ -177,6 +176,25 @@ static void TransformPendingDraws()
     }
 }
 
+static void UpdateLodRange(TextureBinding* binding)
+{
+    const float lastMip = (float)(binding->View.MipLevels - 1);
+    binding->LodMin = min(binding->Sampler.MinLOD, lastMip);
+    binding->LodMax = min(binding->Sampler.MaxLOD, lastMip);
+}
+
+void ExecuteSetTexture(int slot, const TextureView& view)
+{
+    ExecTextures[slot].View = view;
+    UpdateLodRange(&ExecTextures[slot]);
+}
+
+void ExecuteSetSampler(int slot, const Sampler& sampler)
+{
+    ExecTextures[slot].Sampler = sampler;
+    UpdateLodRange(&ExecTextures[slot]);
+}
+
 static void ExecuteDrawTriangleList_(int numPrimitives, const void* vertices, const void* indices, int flags, const mat4 transform)
 {
     const Pipeline* pipeline = ExecPipeline;
@@ -187,16 +205,13 @@ static void ExecuteDrawTriangleList_(int numPrimitives, const void* vertices, co
     DrawCallState state;
     state.PixelShader = pipeline->PixelShader;
     state.Constants = ExecConstants;
-    state.Texture = ExecTexture;
-    state.Sampler = ExecSampler;
-    float lastMip = (float)(ExecTexture.MipLevels - 1);
-    state.LodMin = min(ExecSampler.MinLOD, lastMip);
-    state.LodMax = min(ExecSampler.MaxLOD, lastMip);
+    memcpy(state.Textures, ExecTextures, sizeof(state.Textures));
     state.ShaderCanDiscard = pipeline->ShaderCanDiscard;
     state.OutputMerger = &pipeline->OutputMerger;
     state.Rasterizer = &pipeline->Rasterizer;
     state.DepthStencil = &pipeline->DepthStencil;
     state.OpaqueOutput = pipeline->OutputMerger.Opaque;
+    state.HasTexcoord1 = pipeline->Layout.Texcoord1 != NULL;
     memcpy(state.BlendFactor, ExecBlendFactor, sizeof(state.BlendFactor));
 
     int first = 0;

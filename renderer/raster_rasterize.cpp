@@ -29,7 +29,7 @@ struct RasterStats
 #   define RASTER_STATS_ADD(stats, name, value)
 #endif
 
-using RasterQuadFunction = void (*)(const DrawCallState*, const TriSetup*, const TriEdges*, const ExportAttributes*, vec4i, int, int, uint64_t[HIZ_BLOCKS_PER_TILE], RasterStats*);
+using RasterQuadFunction = void (*)(const DrawCallState*, const TriSetup*, const TriEdges*, const ExportAttributes*, const ExportTexcoord1*, vec4i, int, int, uint64_t[HIZ_BLOCKS_PER_TILE], RasterStats*);
 
 static PJD_INLINE rgba8 ShadePixel(const DrawCallState* state, float mipLevel, const Interpolants* interp, bool* discard DEBUG_VIEW_ONLY_ARG(DebugParams params))
 {
@@ -124,6 +124,9 @@ static_assert(offsetof(Interpolants, u) == offsetof(Interpolants, z) + 4 && offs
 static_assert(offsetof(Interpolants, nz) == offsetof(Interpolants, ny) + 4 && offsetof(Interpolants, r) == offsetof(Interpolants, ny) + 8
     && offsetof(Interpolants, g) == offsetof(Interpolants, ny) + 12, "quad raterizer stores ny, nz, r, g with one 16 byte store");
 
+static_assert(offsetof(Interpolants, b) == offsetof(Interpolants, g) + 4 && offsetof(Interpolants, u1) == offsetof(Interpolants, g) + 8
+    && offsetof(Interpolants, v1) == offsetof(Interpolants, g) + 12, "quad rasterizer stores r, g,u1, v1 with one 16 byte store");
+
 static PJD_INLINE float PlaneOffsetX(const TriSetup* setup, int x)
 {
     return (float)((x << SUBPIXEL_BITS) + (SUBPIXEL_SCALE >> 1) - setup->X[0]) * (1.0f / SUBPIXEL_SCALE);
@@ -167,7 +170,7 @@ static __forceinline __m128 DepthCompare(__m128 z, __m128 depth)
 
 template<bool fullyCovered, bool opaque, bool depthEnabled, ComparisonFunc depthFunc>
 static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const TriSetup* setup, const TriEdges* edges, 
-    const ExportAttributes* planes, vec4i bounds, int tileIndex, int visibleBlocks, uint64_t outCoverage[HIZ_BLOCKS_PER_TILE], RasterStats* stats)
+    const ExportAttributes* planes, const ExportTexcoord1* texcoord1, vec4i bounds, int tileIndex, int visibleBlocks, uint64_t outCoverage[HIZ_BLOCKS_PER_TILE], RasterStats* stats)
 {
     const int A12 = edges->Edges[0][0] * SUBPIXEL_SCALE, B12 = edges->Edges[0][1] * SUBPIXEL_SCALE;
     const int A20 = edges->Edges[1][0] * SUBPIXEL_SCALE, B20 = edges->Edges[1][1] * SUBPIXEL_SCALE;
@@ -197,6 +200,13 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
     const AttrPlane pu = PlaneRebase(planes->UOverW, originX, originY);
     const AttrPlane pv = PlaneRebase(planes->VOverW, originX, originY);
 
+    AttrPlane pu1 = {}, pv1 = {};
+    if (texcoord1)
+    {
+        pu1 = PlaneRebase(texcoord1->UOverW, originX, originY);
+        pv1 = PlaneRebase(texcoord1->VOverW, originX, originY);
+    }
+
     AttrPlane colorAndNormal[6];
     PlanesFromHalfVertexAttributes(setup, edges, &planes->ColorAndNormal, originX, originY, colorAndNormal);
     const AttrPlane pr = colorAndNormal[0];
@@ -206,8 +216,9 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
     const AttrPlane pny = colorAndNormal[4];
     const AttrPlane pnz = colorAndNormal[5];
 
-    const float tw2 = (float)(state->Texture.Width * state->Texture.Width);
-    const float th2 = (float)(state->Texture.Height * state->Texture.Height);
+    const TextureBinding& texture = state->Textures[0];
+    const float tw2 = (float)(texture.View.Width * texture.View.Width);
+    const float th2 = (float)(texture.View.Height * texture.View.Height);
 
     const float* depthBuffer = (const float*)Ctx.Target.Depth;
 
@@ -305,7 +316,7 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             float dvdy2 = dvdy * dvdy * th2;
 
             float rho2 = max(dudx2 + dvdx2, dudy2 + dvdy2);
-            float mipLevel = min(max(0.5f * Log2Fast(rho2) + state->Sampler.MipLODBias, state->LodMin), state->LodMax);
+            float mipLevel = min(max(0.5f * Log2Fast(rho2) + texture.Sampler.MipLODBias, texture.LodMin), texture.LodMax);
 
             const __m128 dx = _mm_add_ps(_mm_set1_ps(qx), laneX);
             const __m128 dy = _mm_add_ps(_mm_set1_ps(qy), laneY);
@@ -320,24 +331,30 @@ static void RasterizeQuadLinearEdgeIncrement(const DrawCallState* state, const T
             __m128 g = PlaneEval4(pg, dx, dy);
             __m128 b = PlaneEval4(pb, dx, dy);
 
+            __m128 u1 = _mm_setzero_ps();
+            __m128 v1 = _mm_setzero_ps();
+            if (texcoord1)
+            {
+                u1 = _mm_mul_ps(PlaneEval4(pu1, dx, dy), w);
+                v1 = _mm_mul_ps(PlaneEval4(pv1, dx, dy), w);
+            }
+
             __m128 zt = z;
+            __m128 gt = g;
             _MM_TRANSPOSE4_PS(zt, u, v, nx);
             _MM_TRANSPOSE4_PS(ny, nz, r, g);
+            _MM_TRANSPOSE4_PS(gt, b, u1, v1);
 
             Interpolants interpolants[4];
-            _mm_storeu_ps(&interpolants[0].z, zt); _mm_storeu_ps(&interpolants[0].ny, ny);
-            _mm_storeu_ps(&interpolants[1].z, u);  _mm_storeu_ps(&interpolants[1].ny, nz);
-            _mm_storeu_ps(&interpolants[2].z, v);  _mm_storeu_ps(&interpolants[2].ny, r);
-            _mm_storeu_ps(&interpolants[3].z, nx); _mm_storeu_ps(&interpolants[3].ny, g);
-
-            alignas(16) float blue[4];
-            _mm_store_ps(blue, b);
+            _mm_storeu_ps(&interpolants[0].z, zt); _mm_storeu_ps(&interpolants[0].ny, ny); _mm_storeu_ps(&interpolants[0].g, gt);
+            _mm_storeu_ps(&interpolants[1].z, u);  _mm_storeu_ps(&interpolants[1].ny, nz); _mm_storeu_ps(&interpolants[1].g, b);
+            _mm_storeu_ps(&interpolants[2].z, v);  _mm_storeu_ps(&interpolants[2].ny, r);  _mm_storeu_ps(&interpolants[2].g, u1);
+            _mm_storeu_ps(&interpolants[3].z, nx); _mm_storeu_ps(&interpolants[3].ny, g);  _mm_storeu_ps(&interpolants[3].g, v1);
 
             for (int i = 0; i < 4; ++i)
             {
                 I(i, px) = (uint16_t)(x + (i & 1));
                 I(i, py) = (uint16_t)(y + (i >> 1));
-                I(i, b)  = blue[i];
             }
 
 #if PJD_DEBUG_VIEW_ENABLED
@@ -460,7 +477,7 @@ static RasterQuadFunction SelectRasterQuadFunction(bool fullyCovered, bool opaqu
     }
 }
 
-static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* state, int tileIndex, bool fullCoverage, RasterStats* stats)
+static void DrawTriangle(const ExportTriangle* triangle, const ExportTexcoord1* texcoord1, const DrawCallState* state, int tileIndex, bool fullCoverage, RasterStats* stats)
 {
     const TriSetup* setup = &triangle->Setup;
     const ExportAttributes* planes = &triangle->Planes;
@@ -543,7 +560,7 @@ static void DrawTriangle(const ExportTriangle* triangle, const DrawCallState* st
 
     uint64_t coverage[HIZ_BLOCKS_PER_TILE] = {};
     RasterQuadFunction rasterFunc = SelectRasterQuadFunction(fullCoverage, state->OpaqueOutput, state->DepthStencil->DepthEnabled, state->DepthStencil->DepthFunc);
-    rasterFunc(state, setup, &edges, planes, bounds, tileIndex, visibleBlocks, coverage, stats);
+    rasterFunc(state, setup, &edges, planes, texcoord1, bounds, tileIndex, visibleBlocks, coverage, stats);
 
     for (int block = 0; block < HIZ_BLOCKS_PER_TILE; ++block)
     {
@@ -583,7 +600,8 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
         for (int j = 0; j < count; ++j)
         {
             const uint32_t entry = tile->BinnedTriangles[j];
-            const ExportTriangle* triangle = triangles + (entry & TILE_BIN_INDEX_MASK);
+            const uint32_t triangleIndex = (entry & TILE_BIN_INDEX_MASK);
+            const ExportTriangle* triangle = triangles + triangleIndex;
 
             const DrawCallState* triangleState = &DrawStates[triangle->DrawIndex];
             if (triangleState != state)
@@ -592,7 +610,8 @@ static void RunRasterizeTriangles_(size_t id, int tileIndexStart, int tileIndexE
                 CurrentDrawState = triangleState;
             }
 
-            DrawTriangle(triangle, state, i, (entry & TILE_BIN_FULL_COVERAGE) != 0, &stats);
+            const ExportTexcoord1* texcoord1 = state->HasTexcoord1 ? &ExportTexcoords1[triangleIndex] : NULL;
+            DrawTriangle(triangle, texcoord1, state, i, (entry & TILE_BIN_FULL_COVERAGE) != 0, &stats);
         }
     }
 
