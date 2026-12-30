@@ -178,6 +178,18 @@ PJD_INLINE void Matrix4CreateMatrixRotateZ(float angle, mat4 out)
     out[3][0] = 0; out[3][1] = 0; out[3][2] = 0; out[3][3] = 1;
 }
 
+PJD_INLINE void Matrix4CreateMatrixReflection(const vec3 normal, float planeDistance, mat4 out)
+{
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int column = 0; column < 3; ++column) {
+            out[row][column] = (row == column ? 1.0f : 0.0f) - 2.0f * normal[row] * normal[column];
+        }
+        out[row][3] = 2.0f * planeDistance * normal[row];
+    }
+    out[3][0] = 0; out[3][1] = 0; out[3][2] = 0; out[3][3] = 1;
+}
+
 PJD_INLINE void Matrix4CreateMatrixLookAt(vec3 eye, vec3 at, vec3 up, mat4 out)
 {
     vec3 xaxis, yaxis, zaxis;
@@ -232,6 +244,13 @@ PJD_INLINE void Matrix4CreateMatrixOrthoLH(float w, float h, float zn, float zf,
     out[1][0] = 0;  out[1][1] = sy; out[1][2] = 0;          out[1][3] = 0;
     out[2][0] = 0;  out[2][1] = 0;  out[2][2] = invNearFar; out[2][3] = -zn * invNearFar;
     out[3][0] = 0;  out[3][1] = 0;  out[3][2] = 0;          out[3][3] = 1;
+}
+
+PJD_INLINE void Matrix4ClipReflection(const vec3 normal, float planeDistance, mat4 viewProj)
+{
+    for (int i = 0; i < 4; ++i) {
+        viewProj[2][i] = 0.5f * (i < 3 ? normal[i] : -planeDistance);
+    }
 }
 
 PJD_INLINE void ClipToScreen(const vec4 clip, int screenWidth, int screenHeight, vec4 out)

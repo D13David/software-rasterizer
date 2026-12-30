@@ -34,8 +34,7 @@ static PJD_INLINE uint8_t VertexOutcode(vec4 p)
     if (p[0] >  p[3]) outcode |= (1 << 1);
     if (p[1] < -p[3]) outcode |= (1 << 2);
     if (p[1] >  p[3]) outcode |= (1 << 3);
-    //if (p[2] < -p[3]) outcode |= (1 << 4);
-    if (p[2] < 0.0f) outcode |= (1 << 4);
+    if (p[2] < 0.0f)  outcode |= (1 << 4);
     if (p[2] >  p[3]) outcode |= (1 << 5);
     return outcode;
 }
@@ -98,7 +97,7 @@ static int ClipTriangleAgainstFrustum(ClipVertex verts[3], uint8_t m0, uint8_t m
         { -1,  0,  0,  1 }, // Right
         {  0,  1,  0,  1 }, // Bottom
         {  0, -1,  0,  1 }, // Top
-        {  0,  0,  1,  1 }, // Near
+        {  0,  0,  1,  0 }, // Near
         {  0,  0, -1,  1 }  // Far
     };
 
